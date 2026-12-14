@@ -27,7 +27,7 @@
       <img id="village" src="assets/noel.webp" fetchpriority="high" alt="">
     </picture>
     <div class="shade"></div>
-    <canvas id="tree" tabindex="0" aria-label="圣诞树，左右拖动或按方向键旋转，轻点或按回车点亮星光。"></canvas>
+    <canvas id="tree" tabindex="0" aria-label="圣诞树，左右拖动或按方向键旋转，轻点或按回车点亮星光，空格键散开或聚拢。"></canvas>
     <div id="heading">
       <h1><span>Merry</span> <span>Christmas</span></h1>
       <div class="subtitle"><i></i><span>圣诞快乐</span><i></i></div>
@@ -49,7 +49,15 @@
         <svg viewBox="0 0 24 24"><path d="m3 19 11-11 2.7 2.7L5.8 21.6a1 1 0 0 1-1.5 0L3 20.4a1 1 0 0 1 0-1.4ZM11 11l2.7 2.7M6 2l.8 2.9L10 6l-3.2.8L6 10l-1-3L2 6l3-.9L6 2ZM18 1v5m-2.5-2.5h5M19 14l.8 3.2L23 18l-3.2.9L19 22l-.9-3.1L15 18l3-.8L19 14Z"/></svg>
         <span>换装</span>
       </button>
-      <button class="pill primary" id="show">
+      <button class="pill primary" id="spread" title="散开圣诞树" aria-controls="tree">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="out" d="M8 3H3v5m0-5 5 5m8-5h5v5m0-5-5 5M3 16v5h5m-5 0 5-5m8 5h5v-5m0 5-5-5"/>
+          <path class="in" d="M3 8h5V3m0 5L3 3m13 0v5h5m-5 0 5-5M3 16h5v5m0-5-5 5m13 0v-5h5m-5 0 5 5"/>
+          <path fill="currentColor" stroke="none" d="M12 8.2 13.1 11l2.8 1-2.8 1.1L12 16l-1.1-2.9L8 12l2.9-1Z"/>
+        </svg>
+        <span>散开</span>
+      </button>
+      <button class="pill" id="show">
         <svg viewBox="0 0 24 24"><path d="M11 10C9 5 6 4 3 6m10 4c2-5 5-6 8-4M8 11c-2-1-5-.5-6.5 2m15-2c2-.8 4-.3 6 2M8.5 14c-3 .5-4.2 2.4-4.6 4.3M15 14c3 .5 4.4 2.4 5 4.3M12 7V4m0 11v6M6 2l1.5.7M18 2l-1.5.7M8 19v.1m8-.1v.1M2 9v.1m20-.1v.1M12 1v.1"/></svg>
         <span>放烟花</span>
       </button>

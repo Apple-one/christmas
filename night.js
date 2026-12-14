@@ -195,7 +195,7 @@ export class Night {
       if (cos(a)<0 && Math.abs(sin(a)*r)<415*v*tree.widthFactor) continue;
       const x=cx+k*r*sin(a), y=cy+k*(v*979+29*cos(a)+13*sin(p.phase+time));
       const size=k*(6+21*p.size);
-      const opacity=(.55+.42*sin(p.phase+time*3)) * clamp(sin(Math.PI*v)*3);
+      const opacity=(.55+.42*sin(p.phase+time*3)) * clamp(sin(Math.PI*v)*3) * (1-tree.spread);
       quad(flares[0],x,y,size,size,opacity);
       if(p.size>.8) quad(stars[0],x,y,size*1.9,size*1.9,opacity);
     }

@@ -48,9 +48,20 @@ function celebrate(heart=false) {
   music.chime(true);
 }
 
+function toggleSpread() {
+  const open=tree.toggleSpread(prefersCalm.matches);
+  main.classList.toggle('dispersed',open);
+  $('spread').querySelector('span').textContent=open ? '聚拢' : '散开';
+  $('spread').title=open ? '聚拢圣诞树' : '散开圣诞树';
+  music.chime(true);
+}
+$('spread').onclick=toggleSpread;
+
 function tap(x,y) {
   const target=tree.pick(x*pixel,y*pixel);
-  if(target==='sky') {
+  if(target==='gather') {
+    toggleSpread();
+  } else if(target==='sky') {
     night.launch(time,x/night.w,y/night.h);
     music.chime();
   } else if(target==='star' || target==='present') {
@@ -100,7 +111,10 @@ canvas.addEventListener('keydown',e=>{
   if (e.key==='ArrowLeft' || e.key==='ArrowRight') {
     tree.angle+=(e.key==='ArrowLeft'?-1:1)*.2;
     e.preventDefault();
-  } else if (e.key==='Enter' || e.key===' ') {
+  } else if (e.key===' ') {
+    if (!e.repeat) toggleSpread();
+    e.preventDefault();
+  } else if (e.key==='Enter') {
     tap(tree.cx/pixel,(tree.cy+tree.scale*515)/pixel);
     e.preventDefault();
   }

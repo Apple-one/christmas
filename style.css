@@ -107,7 +107,8 @@ h1 span:last-child { padding-left: .68em; }
   from { opacity: .55; scale: .82; }
   to { opacity: 1; scale: 1.08; filter: drop-shadow(0 0 4px #ffab49); }
 }
-.playing #heading { opacity: 0; }
+.playing #heading, .dispersed #heading { opacity: 0; }
+.dispersed #spread .out, main:not(.dispersed) #spread .in { display: none; }
 
 button, input, textarea { font: inherit; color: inherit; }
 button {
@@ -263,6 +264,14 @@ article p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 2; }
   .pill { font-size: 13px; height: 38px; padding: 0 16px; }
   .round { width: 35px; height: 35px; font-size: 13px; }
   .subtitle { margin-top: 3em; font-size: 10px; }
+}
+@media (max-width: 680px) {
+  .actions { gap: 1.65vw; }
+  .actions .pill { padding: 0 min(2.5vw, 14px); gap: .39em; letter-spacing: .03em; font-size: clamp(13px, 3.5vw, 16px); }
+  .actions svg { width: 1.31em; height: 1.31em; }
+}
+@media (max-width: 359px) {
+  .actions .pill { padding: 0 1.8vw; gap: .27em; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
