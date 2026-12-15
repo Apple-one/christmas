@@ -1,12 +1,22 @@
-import { Tree, presents } from './tree.js';
+import { Tree, themes } from './tree.js';
+import { Sky } from './sky.js';
 import { renderer } from './renderer.js';
 import { Night } from './night.js';
-import { Music } from './music.js';
+import { setupMusic } from './music.js';
 import { setupCard } from './card.js';
 
 const $ = id=>document.getElementById(id);
 const canvas=$('tree');
-const tree=new Tree(), night=new Night(), music=new Music();
+const tree=new Tree(), night=new Night();
+const sky=new Sky($('sky'),themes);
+function updateTheme(){
+  const tone=themes[tree.theme];
+  main.style.setProperty('--tint',tone[1]);
+  $('letter').style.setProperty('--tint',tone[1]);
+  main.style.setProperty('--accent',tone[4]);
+  main.style.setProperty('--strong',tone[0]);
+  if(night.w) sky.draw(tree.theme,night.w,night.h);
+}
 const prefersCalm=matchMedia('(prefers-reduced-motion: reduce)');
 const actions=document.querySelector('.actions');
 const main=document.querySelector('main');
@@ -33,9 +43,13 @@ function resize() {
   canvas.width=Math.round(w*pixel);
   canvas.height=Math.round(h*pixel);
   const inset=Number.parseFloat(getComputedStyle(document.querySelector('.settings')).top);
-  tree.resize(canvas.width,canvas.height,actions.getBoundingClientRect().top*pixel,
-    Math.max(0,inset-h*.044)*pixel);
+  const stacked=matchMedia('(max-aspect-ratio: 1/1)').matches;
+  const bottom=(stacked?$('player'):actions).getBoundingClientRect().top;
+  const words=$('lyrics').getBoundingClientRect();
+  const top=stacked && words.height ? words.bottom-words.height*.2 : 0;
+  tree.resize(canvas.width,canvas.height,bottom*pixel,Math.max(0,inset-h*.044)*pixel,top*pixel);
   night.resize(w,h);
+  sky.draw(tree.theme,w,h);
 }
 
 function celebrate(heart=false) {
@@ -45,7 +59,6 @@ function celebrate(heart=false) {
     night.showUntil=time+2.5;
   }
   tree.light(time,tree.cx,tree.cy);
-  music.chime(true);
 }
 
 function toggleSpread() {
@@ -53,7 +66,6 @@ function toggleSpread() {
   main.classList.toggle('dispersed',open);
   $('spread').querySelector('span').textContent=open ? '聚拢' : '散开';
   $('spread').title=open ? '聚拢圣诞树' : '散开圣诞树';
-  music.chime(true);
 }
 $('spread').onclick=toggleSpread;
 
@@ -63,12 +75,10 @@ function tap(x,y) {
     toggleSpread();
   } else if(target==='sky') {
     night.launch(time,x/night.w,y/night.h);
-    music.chime();
-  } else if(target==='star' || target==='present') {
-    celebrate(target==='present');
+  } else if(target==='star' || target==='reflection') {
+    celebrate(target==='reflection');
   } else {
     tree.light(time,x*pixel,y*pixel);
-    music.chime();
   }
   night.scatter(time,x,y,32);
 }
@@ -122,21 +132,12 @@ canvas.addEventListener('keydown',e=>{
 
 $('colors').onclick=()=>{
   tree.next(time);
+  updateTheme();
   if(prefersCalm.matches) tree.spin=null;
-  music.chime();
   const pos=tree.cy/pixel;
-  night.scatter(time,tree.cx/pixel,pos,40,[0,2,4,5][tree.theme]);
+  night.scatter(time,tree.cx/pixel,pos,40,[0,2,5,4][tree.theme]);
 };
 $('show').onclick=()=>celebrate();
-$('sound').onclick=async ()=>{
-  try {
-    if (music.active) music.stop();
-    else await music.play();
-    toggle($('sound'),music.active,music.active?'暂停音乐':'播放音乐');
-  } catch {
-    notify('当前浏览器无法播放音乐');
-  }
-};
 function snowfall(on) {
   night.snowing=on;
   toggle($('flakes'),on,on?'暂停飘雪':'开启飘雪');
@@ -164,18 +165,15 @@ document.addEventListener('fullscreenchange',fullscreenState);
 document.addEventListener('webkitfullscreenchange',fullscreenState);
 setupCard(tree,()=>celebrate(true),notify);
 
-// Decoding the gift illustration is independent of the core scene.
-await presents.decode().catch(()=>{});
+updateTheme();
+window.addEventListener('hashchange',updateTheme);
 const layer=renderer(canvas,[...tree.textures(),...night.textures]);
 resize();
 window.addEventListener('resize',resize);
-new ResizeObserver(resize).observe(actions);
-document.addEventListener('visibilitychange',()=>{
-  last=0;
-  if (!music.active) return;
-  if(document.hidden) music.context.suspend();
-  else music.context.resume().catch(()=>{music.stop();toggle($('sound'),false,'播放音乐');});
-});
+const observer=new ResizeObserver(resize);
+for(const el of [actions,$('lyrics'),$('player')]) observer.observe(el);
+const updateMusic=setupMusic(notify);
+document.addEventListener('visibilitychange',()=>{last=0;});
 
 let lastPlaying=false;
 function animate(now) {
@@ -185,6 +183,7 @@ function animate(now) {
   const dt=last ? Math.min(.12,(now-last)/1000) : 0;
   last=now;
   time+=dt;
+  updateMusic();
   const playing=night.showUntil>time;
   if (lastPlaying!==playing) {
     main.classList.toggle('playing',playing);
@@ -193,9 +192,9 @@ function animate(now) {
   const idle=!grabbed && !prefersCalm.matches;
   layer.begin(0,0,pixel);
   night.sky(layer,time);
-  tree.draw(layer,time,dt,idle);
+  tree.draw(layer,time,dt,idle,prefersCalm.matches);
   layer.origin(0,0,pixel);
-  night.foreground(layer,time,tree,pixel);
+  night.foreground(layer,time);
   layer.flush();
 }
 requestAnimationFrame(animate);

@@ -1,6 +1,5 @@
-// All sprites live on one sheet. Send the depth-sorted quads to WebGL in
-// a few batches, flushing only at changes between normal and additive light.
-// The 2D path uses the same projected coordinates on browsers without WebGL.
+// Emit fine dust as WebGL points and the larger optical effects as textured
+// quads. They share one coordinate system and the same additive light pass.
 const SIZE = 2048;
 const MAX = 6144;
 
@@ -38,6 +37,47 @@ function shader(gl, type, src) {
 export function renderer(canvas, textures) {
   const gl = canvas.getContext('webgl', {alpha:true,antialias:false,depth:false,stencil:false,premultipliedAlpha:true});
   if (!gl) return canvasRenderer(canvas);
+
+  // WebGL and 2D cannot share one canvas context. Keep all pointer/focus
+  // listeners on the original canvas and draw beneath it while GL recovers.
+  const active={};
+  let backup=null;
+  function switchTo2D() {
+    if(backup) return;
+    backup=document.createElement('canvas');
+    backup.setAttribute('aria-hidden','true');
+    backup.className='backup';
+    canvas.before(backup);
+    const local=canvasRenderer(backup);
+    Object.assign(active,local,{
+      begin(x,y,s) {
+        if(backup.width!==canvas.width) backup.width=canvas.width;
+        if(backup.height!==canvas.height) backup.height=canvas.height;
+        local.begin(x,y,s);
+      }
+    });
+  }
+  function restore() {
+    if(gl.isContextLost()) return switchTo2D();
+    try {
+      const gpu=webglRenderer(canvas,gl,textures);
+      Object.assign(active,gpu,{fallback:false});
+      backup?.remove();
+      backup=null;
+    } catch {
+      switchTo2D();
+    }
+  }
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    switchTo2D();
+  });
+  canvas.addEventListener('webglcontextrestored',restore);
+  restore();
+  return active;
+}
+
+function webglRenderer(canvas, gl, textures) {
   const {sheet, coords} = makeSheet(textures);
   const vertices = new Float32Array(MAX*4*5);
   const indices = new Uint16Array(MAX*6);
@@ -45,10 +85,55 @@ export function renderer(canvas, textures) {
     const k=i*4;
     indices.set([k,k+1,k+2,k,k+2,k+3],i*6);
   }
-  let viewport, count=0, light=false;
+  let viewport, count=0, light=false, transform, scale;
+  let sprites, spriteBuffer, particles, particleBuffer;
+  function link(vertex,fragment,names) {
+    const program=gl.createProgram();
+    const vs=shader(gl,gl.VERTEX_SHADER,vertex);
+    const fs=shader(gl,gl.FRAGMENT_SHADER,fragment);
+    gl.attachShader(program,vs);
+    gl.attachShader(program,fs);
+    names.forEach((name,i)=>gl.bindAttribLocation(program,i,name));
+    gl.linkProgram(program);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    return program;
+  }
+  function useSprites() {
+    gl.useProgram(sprites);
+    gl.bindBuffer(gl.ARRAY_BUFFER,spriteBuffer);
+    gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
+    gl.vertexAttribPointer(1,2,gl.FLOAT,false,20,8);
+    gl.vertexAttribPointer(2,1,gl.FLOAT,false,20,16);
+  }
   function init() {
-    const program = gl.createProgram();
-    const vs=shader(gl,gl.VERTEX_SHADER,`
+    particles=link(`
+      attribute vec2 position;
+      attribute float diameter;
+      attribute vec3 tint;
+      uniform vec4 transform;
+      uniform float scale;
+      varying vec3 radiance;
+      void main(){
+        gl_Position=vec4(position*transform.xy+transform.zw,0.,1.);
+        float d=diameter*scale;
+        gl_PointSize=max(1.65,d);
+        radiance=tint*min(1.,d/1.65);
+      }`, `
+      precision mediump float;
+      varying vec3 radiance;
+      void main(){
+        vec2 p=gl_PointCoord*2.-1.;
+        float r=dot(p,p);
+        float edge=1.-smoothstep(.02,1.,r);
+        vec3 rgb=radiance*edge;
+        gl_FragColor=vec4(rgb,max(max(rgb.r,rgb.g),rgb.b));
+      }`, ['position','diameter','tint']);
+    transform=gl.getUniformLocation(particles,'transform');
+    scale=gl.getUniformLocation(particles,'scale');
+    particleBuffer=gl.createBuffer();
+    sprites=link(`
       attribute vec2 position;
       attribute vec2 uv;
       attribute float alpha;
@@ -59,30 +144,19 @@ export function renderer(canvas, textures) {
         vUV=uv;
         opacity=alpha;
         gl_Position=vec4(position*transform.xy+transform.zw,0.,1.);
-      }`);
-    const fs=shader(gl,gl.FRAGMENT_SHADER,`
+      }`, `
       precision mediump float;
       varying vec2 vUV;
       varying float opacity;
       uniform sampler2D sprites;
-      void main(){gl_FragColor=texture2D(sprites,vUV)*opacity;}`);
-    gl.attachShader(program,vs);
-    gl.attachShader(program,fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-    viewport=gl.getUniformLocation(program,'transform');
-    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+      void main(){gl_FragColor=texture2D(sprites,vUV)*opacity;}`, ['position','uv','alpha']);
+    viewport=gl.getUniformLocation(sprites,'transform');
+    spriteBuffer=gl.createBuffer();
+    useSprites();
     gl.bufferData(gl.ARRAY_BUFFER,vertices.byteLength,gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
-    for (const [attr,size,offset] of [['position',2,0],['uv',2,8],['alpha',1,16]]) {
-      const id=gl.getAttribLocation(program,attr);
-      gl.enableVertexAttribArray(id);
-      gl.vertexAttribPointer(id,size,gl.FLOAT,false,20,offset);
-    }
+    for(let i=0;i<3;i++) gl.enableVertexAttribArray(i);
     gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sheet);
@@ -93,8 +167,6 @@ export function renderer(canvas, textures) {
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   }
   init();
-  canvas.addEventListener('webglcontextlost', e=>e.preventDefault());
-  canvas.addEventListener('webglcontextrestored', init);
   function flush() {
     if (!count) return;
     gl.bufferSubData(gl.ARRAY_BUFFER,0,vertices.subarray(0,count*20));
@@ -111,8 +183,24 @@ export function renderer(canvas, textures) {
     vertices[j++]=x+ax+bx; vertices[j++]=y+ay+by; vertices[j++]=t[2]; vertices[j++]=t[3]; vertices[j++]=alpha;
     vertices[j++]=x-ax+bx; vertices[j++]=y-ay+by; vertices[j++]=t[0]; vertices[j++]=t[3]; vertices[j++]=alpha;
   }
+  const projection=new Float32Array(4);
+  let unit=1;
   return {
     quad, flush,
+    points(data,length) {
+      if (!length) return;
+      flush();
+      gl.useProgram(particles);
+      gl.uniform4fv(transform,projection);
+      gl.uniform1f(scale,unit);
+      gl.bindBuffer(gl.ARRAY_BUFFER,particleBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,length),gl.STREAM_DRAW);
+      gl.vertexAttribPointer(0,2,gl.FLOAT,false,24,0);
+      gl.vertexAttribPointer(1,1,gl.FLOAT,false,24,8);
+      gl.vertexAttribPointer(2,3,gl.FLOAT,false,24,12);
+      gl.drawArrays(gl.POINTS,0,length/6);
+      useSprites();
+    },
     begin(x,y,s) {
       const w=canvas.width, h=canvas.height;
       gl.viewport(0,0,w,h);
@@ -122,7 +210,9 @@ export function renderer(canvas, textures) {
     origin(x,y,s) {
       flush();
       const w=canvas.width, h=canvas.height;
-      gl.uniform4f(viewport,2*s/w,-2*s/h,2*x/w-1,1-2*y/h);
+      unit=s;
+      projection.set([2*s/w,-2*s/h,2*x/w-1,1-2*y/h]);
+      gl.uniform4fv(viewport,projection);
     },
     additive(on) {
       if (on===light) return;
@@ -136,7 +226,49 @@ export function renderer(canvas, textures) {
 function canvasRenderer(canvas) {
   const ctx=canvas.getContext('2d');
   let cx,cy,k;
+  const plane=document.createElement('canvas');
+  const dust=plane.getContext('2d');
+  let frame;
   return {
+    fallback:true,
+    points(data,length) {
+      // Accumulate thousands of soft point sprites in one pixel buffer, then
+      // composite once instead of issuing one paint operation per particle.
+      const scale=Math.min(1,Math.sqrt(1500000/(canvas.width*canvas.height)));
+      const width=Math.round(canvas.width*scale), height=Math.round(canvas.height*scale);
+      if(!frame || frame.width!==width || frame.height!==height) {
+        plane.width=width;
+        plane.height=height;
+        frame=dust.createImageData(width,height);
+      }
+      const pixels=frame.data;
+      pixels.fill(0);
+      for(let i=0;i<length;i+=6) {
+        const x=(cx+data[i]*k)*scale-.5, y=(cy+data[i+1]*k)*scale-.5;
+        const size=data[i+2]*k*scale;
+        const radius=Math.max(.88,size*.5), inv=1/(radius*radius);
+        const strength=255*Math.min(1,size/1.65);
+        const endX=Math.min(width-1,Math.floor(x+radius));
+        const endY=Math.min(height-1,Math.floor(y+radius));
+        for(let v=Math.max(0,Math.ceil(y-radius));v<=endY;v++) {
+          const yy=(v-y)*(v-y);
+          for(let u=Math.max(0,Math.ceil(x-radius));u<=endX;u++) {
+            const f=1-((u-x)*(u-x)+yy)*inv;
+            if(f<=0) continue;
+            const value=strength*f*f*(3-2*f);
+            const j=(v*width+u)*4;
+            pixels[j]+=value*data[i+3];
+            pixels[j+1]+=value*data[i+4];
+            pixels[j+2]+=value*data[i+5];
+            pixels[j+3]=255;
+          }
+        }
+      }
+      dust.putImageData(frame,0,0);
+      ctx.resetTransform();
+      ctx.globalAlpha=1;
+      ctx.drawImage(plane,0,0,canvas.width,canvas.height);
+    },
     begin(x,y,s) {
       ctx.resetTransform();
       ctx.clearRect(0,0,canvas.width,canvas.height);

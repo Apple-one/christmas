@@ -1,7 +1,7 @@
 import { glow, glint, random, paint, TAU } from './textures.js';
 
 const { sin, cos, exp, min, max, floor, pow } = Math;
-const colors = ['#ffb236','#ff4b6e','#61efff','#ad80ff','#ff75ea','#83ffb0'];
+const colors = ['#ff8bc3','#ff4f75','#6eedff','#a594ff','#ffba7a','#83ffd9'];
 const white = '#fffae9';
 const flake = paint(48,48,c=>{
   const g = c.createRadialGradient(24,24,0,24,24,24);
@@ -47,9 +47,6 @@ export class Night {
     this.distant = Array.from({length:112}, () => ({
       x:r(), y:r()*.6, size:3 + r()**3*25, phase:r()*TAU
     }));
-    this.dust = Array.from({length:275}, () => ({
-      t:r(),phase:r()*TAU,scatter:r()**2,size:r()**4
-    }));
     this.sequence=0;
   }
   resize(width,height) {
@@ -57,7 +54,7 @@ export class Night {
     this.h=height;
     this.unit=min(height,width*1.32);
     this.factor=clamp(this.unit/850,.75,1.5);
-    this.count=floor(clamp(width*height/3380,130,620));
+    this.count=floor(clamp(width*height/6900,71,405));
   }
 
   // A shell follows a decelerating ascent. The stars spread on a sphere
@@ -182,23 +179,10 @@ export class Night {
     layer.additive(false);
   }
 
-  foreground(layer,time,tree,pixel) {
+  foreground(layer,time) {
     const {quad}=layer;
     const {w,h}=this;
-    const cx=tree.cx/pixel,cy=tree.cy/pixel,k=tree.scale/pixel;
     layer.additive(true);
-    // A slowly moving halo of loose gold flecks beyond the bough tips.
-    for (const p of this.dust) {
-      const v=(p.t+time*.025)%1;
-      const a=v*TAU*2.55+time*.51;
-      const r=(63+407*v)*tree.widthFactor + 85*p.scatter;
-      if (cos(a)<0 && Math.abs(sin(a)*r)<415*v*tree.widthFactor) continue;
-      const x=cx+k*r*sin(a), y=cy+k*(v*979+29*cos(a)+13*sin(p.phase+time));
-      const size=k*(6+21*p.size);
-      const opacity=(.55+.42*sin(p.phase+time*3)) * clamp(sin(Math.PI*v)*3) * (1-tree.spread);
-      quad(flares[0],x,y,size,size,opacity);
-      if(p.size>.8) quad(stars[0],x,y,size*1.9,size*1.9,opacity);
-    }
     this.sparks=this.sparks.filter(p=>time-p.time<p.life);
     for (const p of this.sparks) {
       const a=time-p.time, light=1-a/p.life;
@@ -212,8 +196,8 @@ export class Night {
       const p=this.flakes[i];
       const x=((p.x*(w+60)+time*(p.drift*15+13*p.z)+18*sin(p.phase+time*.63))%(w+60))-30;
       const y=(p.y*(h+50)+time*(16+p.z*77+p.drift*15))%(h+50)-25;
-      const size=(2+p.z*6+(p.z>.95?10:0))*this.factor;
-      const alpha=(.32+p.drift*.66)*(.76+sin(time+p.phase)*.23)*(p.z>.95?.28:1);
+      const size=(2+p.z*6+(p.z>.95?18:0))*this.factor;
+      const alpha=(.22+p.drift*.53)*(.76+sin(time+p.phase)*.23)*(p.z>.95?.22:1);
       quad(flake,x,y,size,size,alpha);
     }
   }

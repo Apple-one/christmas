@@ -1,89 +1,134 @@
-// A music-box arrangement of the traditional "We Wish You a Merry Christmas".
-// Durations are measured in eighth notes. The lower part plays broken chords.
-const score = [
-  [0, [67,2]],
-  [48,[72,2,72,1,74,1,72,1,71,1]], [53,[69,2,69,2,69,2]],
-  [50,[74,2,74,1,76,1,74,1,72,1]], [43,[71,2,67,2,67,2]],
-  [52,[76,2,76,1,77,1,76,1,74,1]], [45,[72,2,69,2,67,1,67,1]],
-  [53,[69,2,74,2,71,2]], [48,[72,4,67,2]],
-  [48,[72,2,72,2,72,2]], [43,[71,4,71,2]],
-  [45,[72,2,71,2,69,2]], [43,[67,4,67,2]],
-  [48,[76,2,74,2,72,2]], [53,[79,2,67,2,67,1,67,1]],
-  [43,[69,2,74,2,71,2]], [48,[72,6]]
-];
-const eighth=.246;
+const $ = id => document.getElementById(id);
+const format = seconds => Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
 
-export class Music {
-  active=false;
-  setup() {
-    const audio = this.context = new (window.AudioContext || window.webkitAudioContext)();
-    const out=this.output=audio.createGain();
-    out.gain.value=.0001;
-    out.connect(audio.destination);
-    const delay=audio.createDelay();
-    delay.delayTime.value=eighth*1.5;
-    const echo=audio.createGain();
-    echo.gain.value=.17;
-    const filter=audio.createBiquadFilter();
-    filter.frequency.value=2850;
-    out.connect(delay).connect(filter).connect(echo).connect(audio.destination);
-    echo.connect(delay);
-  }
-  note(pitch,at,duration,level,bright=true) {
-    const audio=this.context, freq=440*2**((pitch-69)/12);
-    const partials=bright ? [[1,1],[2.002,.28],[3.008,.092],[5.01,.039]] : [[1,1],[2,.19]];
-    for(const [multiple,strength] of partials) {
-      const osc=audio.createOscillator(), env=audio.createGain();
-      osc.frequency.value=freq*multiple;
-      const end=at+duration/Math.sqrt(multiple);
-      env.gain.setValueAtTime(0,at);
-      env.gain.linearRampToValueAtTime(level*strength,at+.011);
-      env.gain.exponentialRampToValueAtTime(.00006,end);
-      osc.connect(env).connect(this.output);
-      osc.start(at);
-      osc.stop(end+.02);
+// Use the recording's clock for everything, including seeks, stalls and repeats.
+function lyrics(text) {
+  const rows=[{at:0,label:'圣诞结',type:'title'}];
+
+  const timed=/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.+)$/;
+  for (const line of text.split(/\r?\n/)) {
+    const match=timed.exec(line.trim());
+    if (!match) continue;
+    const [,minutes,seconds,label]=match;
+    const at=Number(minutes)*60+Number(seconds);
+    if (label.startsWith('圣诞结 -')) {
+      rows.push({at,label:label.split(' - ')[1],type:'credit'});
+      continue;
     }
-  }
-  schedule() {
-    const audio=this.context;
-    while(this.next < audio.currentTime+.26) {
-      const [root,bar]=score[this.bar];
-      const at=this.next;
-      if (root) {
-        const third=[45,52].includes(root) ? 3 : 4;
-        this.note(root,at,2.1,.076,false);
-        this.note(root+7,at+eighth*2,1.45,.036,false);
-        this.note(root+12+third,at+eighth*4,1.4,.032,false);
-      }
-      for (let i=0;i<bar.length;i+=2) {
-        const n=bar[i], length=bar[i+1];
-        this.note(n+12,this.next,1.48+length*.19,.061);
-        this.note(n,this.next+.008,1.63,.036,false);
-        this.next+=eighth*length;
-      }
-      this.bar=(this.bar+1)%score.length;
-      if (this.bar===0) this.next+=eighth*2;
+    if (/^(词|曲|编曲)[：:]/.test(label)) {
+      rows.push({at,label,type:'credit'});
+      continue;
     }
+    const last=rows.at(-1);
+    if (last.type==='credit') {
+      rows.push({at:last.at+4,label:'圣诞结',type:'title'});
+    } else if (!last.type && at-last.at>12) {
+      rows.push({at:last.at+7,label:'· · ·',type:'instrumental'});
+    }
+    rows.push({at,label});
   }
-  async play() {
-    if (!this.context) this.setup();
-    await this.context.resume();
-    if (this.active) return;
-    this.active=true;
-    this.output.gain.setTargetAtTime(.74,this.context.currentTime,.09);
-    this.bar=0;
-    this.next=this.context.currentTime+.04;
-    this.schedule();
-    this.timer=setInterval(()=>this.schedule(),110);
+  if (!rows.some(row=>!row.type)) throw Error('No timecodes');
+  rows.push({at:rows.at(-1).at+7,label:'Merry Christmas',type:'title'});
+  const lines=$('lines');
+  lines.replaceChildren(...rows.map(row=>{
+    const p=row.el=document.createElement('p');
+    p.textContent=row.label;
+    if (row.type) p.classList.add(row.type);
+    return p;
+  }));
+  let current=-1;
+  return time=>{
+    let i=rows.length-1;
+    while (i>0 && rows[i].at>time) i--;
+    if (i===current) return;
+    const jump=current===-1 || Math.abs(current-i)>1;
+    lines.classList.toggle('jump',jump);
+    lines.style.setProperty('--index',i);
+    rows.forEach((row,index)=>{
+      const distance=Math.abs(index-i);
+      row.el.classList.toggle('current',distance===0);
+      row.el.classList.toggle('near',distance===1);
+      row.el.classList.toggle('far',distance===2);
+    });
+    current=i;
+  };
+}
+
+export function setupMusic(notify) {
+  const track=$('track'), sound=$('sound'), seek=$('seek'), elapsed=$('elapsed');
+  const words=$('words');
+  let display=()=>{}, last=-1, startOnTap=true;
+  function paint() {
+    const t=track.currentTime;
+    const tenth=Math.floor(t*10);
+    if (tenth===last) return;
+    last=tenth;
+    display(t);
+    const total=Number(seek.max);
+    seek.value=t;
+    seek.style.setProperty('--played',100*t/total+'%');
+    const clock=format(t);
+    if (elapsed.textContent!==clock) elapsed.textContent=clock;
+    seek.setAttribute('aria-valuetext',clock+' / '+format(total));
   }
-  stop() {
-    this.active=false;
-    clearInterval(this.timer);
-    this.output.gain.setTargetAtTime(.0001,this.context.currentTime,.035);
+  fetch('assets/christmas.lrc')
+    .then(response=>{if (!response.ok) throw Error('Missing LRC');return response.text();})
+    .then(text=>{display=lyrics(text);display(track.currentTime);})
+    .catch(()=>notify('歌词未载入，音乐仍可播放'));
+
+  function playback() {
+    const on=!track.paused;
+    sound.setAttribute('aria-pressed',String(on));
+    sound.title=on?'暂停《圣诞结》':'播放《圣诞结》';
+    sound.setAttribute('aria-label',sound.title);
+    $('player').classList.toggle('audible',on);
+    if (on) startOnTap=false;
   }
-  chime(big=false) {
-    if (!this.active) return;
-    const notes=big ? [72,79,84,88,91] : [79,84];
-    notes.forEach((n,i)=>this.note(n,this.context.currentTime+.073*i,1.75,.035));
+  function play(automatic=false) {
+    if (!automatic) startOnTap=false;
+    track.play().catch(error=>{
+      if (error.name==='AbortError') return;
+      playback();
+      if (automatic && error.name==='NotAllowedError') return;
+      notify('音乐暂时无法播放，轻点播放键重试');
+    });
   }
+  track.addEventListener('loadedmetadata',()=>{
+    if (Number.isFinite(track.duration)) seek.max=track.duration;
+    last=-1;
+    paint();
+  });
+  track.addEventListener('play',playback);
+  track.addEventListener('pause',playback);
+  track.addEventListener('playing',()=>sound.removeAttribute('aria-busy'));
+  track.addEventListener('waiting',()=>sound.setAttribute('aria-busy','true'));
+  track.addEventListener('pause',()=>sound.removeAttribute('aria-busy'));
+  track.addEventListener('error',()=>{
+    sound.removeAttribute('aria-busy');
+    playback();
+  });
+  track.addEventListener('seeked',paint);
+  sound.onclick=()=>{
+    startOnTap=false;
+    if (track.paused) play();
+    else track.pause();
+  };
+  seek.oninput=()=>{
+    track.currentTime=Number(seek.value);
+    paint();
+  };
+  words.onclick=()=>{
+    const panel=$('lyrics');
+    panel.hidden=!panel.hidden;
+    words.setAttribute('aria-pressed',String(!panel.hidden));
+    words.title=panel.hidden?'显示歌词':'隐藏歌词';
+    words.setAttribute('aria-label',words.title);
+  };
+  // A single deliberate interaction can unlock audio. Never override a pause.
+  const unlock=()=>{if (startOnTap && track.paused) play();};
+  for (const id of ['tree','colors','spread','show','unbox']) {
+    $(id).addEventListener('click',unlock,{once:true});
+  }
+  play(true);
+  return paint;
 }
