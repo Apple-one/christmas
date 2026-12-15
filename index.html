@@ -10,6 +10,7 @@
   <meta property="og:description" content="送你一棵由星光组成的圣诞树。">
   <meta property="og:image" content="https://apple-one.github.io/christmas/assets/card.jpg">
   <link rel="icon" href="assets/star.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/christmas.lrc" as="fetch" crossorigin>
   <link rel="preload" href="assets/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="modulepreload" href="sky.js">
   <link rel="modulepreload" href="textures.js">
@@ -47,7 +48,7 @@
       </button>
     </div>
     <section id="player" aria-label="音乐播放器">
-      <audio id="track" preload="metadata" loop src="assets/christmas.mp3"></audio>
+      <audio id="track" preload="none" loop src="assets/knot.mp3"></audio>
       <button id="sound" class="round" aria-label="播放《圣诞结》" title="播放《圣诞结》" aria-pressed="false">
         <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.8a1 1 0 0 1 1.52-.86l12 7.2a1 1 0 0 1 0 1.72l-12 7.2a1 1 0 0 1-1.52-.86Z"/></svg>
         <svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4" width="4.5" height="16" rx="1.5"/><rect x="14" y="4" width="4.5" height="16" rx="1.5"/></svg>

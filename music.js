@@ -114,7 +114,9 @@ export function setupMusic(notify) {
     else track.pause();
   };
   seek.oninput=()=>{
-    track.currentTime=Number(seek.value);
+    const t=Number(seek.value);
+    if (!track.readyState && startOnTap) play();
+    track.currentTime=t;
     paint();
   };
   words.onclick=()=>{
