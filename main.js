@@ -2,7 +2,7 @@ import { Tree, themes } from './tree.js';
 import { Sky } from './sky.js';
 import { renderer } from './renderer.js';
 import { Night } from './night.js';
-import { setupMusic } from './music.js';
+import { setupMusic } from './music.js?v=2';
 import { setupCard } from './card.js';
 
 const $ = id=>document.getElementById(id);
@@ -43,11 +43,11 @@ function resize() {
   canvas.width=Math.round(w*pixel);
   canvas.height=Math.round(h*pixel);
   const inset=Number.parseFloat(getComputedStyle(document.querySelector('.settings')).top);
-  const stacked=matchMedia('(max-aspect-ratio: 1/1)').matches;
-  const bottom=(stacked?$('player'):actions).getBoundingClientRect().top;
-  const words=$('lyrics').getBoundingClientRect();
-  const top=stacked && words.height ? words.bottom-words.height*.2 : 0;
-  tree.resize(canvas.width,canvas.height,bottom*pixel,Math.max(0,inset-h*.044)*pixel,top*pixel);
+  const player=$('player');
+  const gap=Math.max(8,Math.min(24,h*.018));
+  player.style.bottom=(h-actions.getBoundingClientRect().top+gap)+'px';
+  const bottom=player.getBoundingClientRect().top;
+  tree.resize(canvas.width,canvas.height,bottom*pixel,Math.max(0,inset-h*.044)*pixel);
   night.resize(w,h);
   sky.draw(tree.theme,w,h);
 }
