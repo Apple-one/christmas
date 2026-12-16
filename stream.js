@@ -26,18 +26,43 @@ async function request(path,signal) {
 
 export function attachStream(track) {
   const fallback=track.getAttribute('src');
+  // Keep only the most recent destination while the media element has no
+  // metadata. In particular, a failed load or source swap must not reset it.
+  let pending=null, wantsPlay=false;
+  let wake=()=>{};
+  const time=()=>pending ?? track.currentTime;
+  const target=t=>Math.max(0,Number.isFinite(track.duration) && track.duration>0
+    ? Math.min(t,track.duration-.08) : t);
+  function applyPending() {
+    if (pending===null || !track.readyState) return;
+    const t=target(pending);
+    track.currentTime=t;
+    pending=null;
+  }
+  function seek(t) {
+    pending=t;
+    applyPending();
+    wake();
+  }
+  track.addEventListener('loadedmetadata',applyPending);
+  track.addEventListener('play',()=>{wantsPlay=true;});
+  track.addEventListener('pause',()=>{if (!track.error) wantsPlay=false;});
   function replace(url) {
-    const time=track.currentTime, resume=!track.paused;
+    const resume=!track.paused || (track.error && wantsPlay);
+    pending=time();
     track.src=url;
-    if (time) track.currentTime=time;
     if (resume) track.play().catch(()=>{});
   }
+  const controls={time,seek,retry(){
+    pending=time();
+    track.load();
+  }};
   if (!window.MediaSource?.isTypeSupported(type)) {
     if (track.canPlayType(hls)) {
       track.addEventListener('error',()=>replace(fallback),{once:true});
       track.src=playlist;
     }
-    return;
+    return controls;
   }
 
   const source=new MediaSource();
@@ -50,6 +75,7 @@ export function attachStream(track) {
 
   function recover() {
     if (session.signal.aborted) return;
+    wake=()=>{};
     session.abort();
     loading?.controller.abort();
     URL.revokeObjectURL(objectURL);
@@ -60,14 +86,24 @@ export function attachStream(track) {
   // audio and request the destination before looking ahead again.
   async function pump() {
     if (!buffer || buffer.updating || session.signal.aborted) return;
-    const t=track.currentTime;
+    const t=target(time());
     // Playlist timestamps round to microseconds. Include both sides when
     // seeking at a segment boundary, even when paused, to fill the decoder.
     const index=parts.findIndex(p=>p.end+.001>t);
     if (index<0) return;
     const ahead=track.paused ? (parts[index].end-t<.5?2:1) : 3;
-    const next=parts.slice(index,index+ahead).find(p=>!p.appended);
-    if (!next && index>=parts.length-2 && parts.at(-1).appended && source.readyState==='open') {
+    // The browser may evict old data. Check actual buffered intervals instead
+    // of trusting a flag left over from a previous visit to this passage.
+    const ranges=buffer.buffered;
+    const next=parts.slice(index,index+ahead).find(part=>{
+      const at=part===parts[index]?Math.min(t,part.end-.001):part.mid;
+      for(let i=0;i<ranges.length;i++) {
+        if (ranges.start(i)<=at+.0001 && at<ranges.end(i)) return false;
+      }
+      return true;
+    });
+    if (!next && index>=parts.length-2 && ranges.length &&
+        ranges.end(ranges.length-1)>=duration-.05 && source.readyState==='open') {
       source.endOfStream();
     }
     if (loading && loading.part!==next) {
@@ -81,7 +117,6 @@ export function attachStream(track) {
       if (job!==loading || session.signal.aborted) return;
       loading=null;
       buffer.appendBuffer(bytes);
-      next.appended=true;
     } catch {
       if (!job.controller.signal.aborted) recover();
     }
@@ -96,7 +131,7 @@ export function attachStream(track) {
       const text=new TextDecoder().decode(manifest);
       for (const [,seconds,path] of text.matchAll(/#EXTINF:([\d.]+),\s*(part\d+\.m4s)/g)) {
         duration+=Number(seconds);
-        parts.push({end:duration,path,appended:false});
+        parts.push({end:duration,mid:duration-Number(seconds)/2,path});
       }
       if (!parts.length) throw Error('Missing segments');
       buffer=source.addSourceBuffer(type);
@@ -112,5 +147,7 @@ export function attachStream(track) {
   for (const event of ['play','seeking','waiting','timeupdate']) {
     track.addEventListener(event,pump,options);
   }
+  wake=pump;
   track.src=objectURL;
+  return controls;
 }

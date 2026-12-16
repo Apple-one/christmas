@@ -1,5 +1,6 @@
-import { attachStream } from './stream.js';
+import { attachStream } from './stream.js?v=4';
 
+const vocalStart=38.53;
 const $ = id => document.getElementById(id);
 const format = seconds => Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
 
@@ -23,10 +24,8 @@ function lyrics(text) {
   if (!rows.some(row=>!row.type)) throw Error('No timecodes');
   rows.push({at:rows.at(-1).at+15,label:'Merry Christmas',type:'title'});
   const lines=$('lines');
-  // Duplicate just the edges so there are always lines above and below the
-  // active verse, even during the opening piano and across the loop point.
+  // Keep neighboring lines available where the song wraps.
   const edge=12;
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const tape=[...rows.slice(-edge),...rows,...rows.slice(0,edge)].map(row=>{
     const p=document.createElement('p');
     p.textContent=row.label;
@@ -35,21 +34,14 @@ function lyrics(text) {
     return p;
   });
   lines.replaceChildren(...tape);
-  let current=-1, leading=false;
+  let current=-1;
   return time=>{
     let i=rows.length-1;
     while (i>0 && rows[i].at>time) i--;
-    const intro=i===0;
-    // During the instrumental lead-in the lyrics drift, then lock to the vocal.
-    const position=intro ? (reduced.matches?1:-5+6*time/rows[1].at) : i;
-    const center=edge+Math.round(position);
-    if (center!==current || intro || leading) {
-      leading=intro;
-      lines.style.setProperty('--index',edge+position);
-      lines.classList.toggle('intro',intro);
-      lines.classList.toggle('jump',current===-1 || Math.abs(current-center)>1);
-    }
+    const center=edge+Math.max(1,i);
     if (center===current) return;
+    lines.style.setProperty('--index',center);
+    lines.classList.toggle('jump',current===-1 || Math.abs(current-center)>1);
     tape.forEach((line,index)=>{
       const distance=Math.abs(index-center);
       line.classList.toggle('current',!distance);
@@ -65,17 +57,20 @@ export function setupMusic(notify) {
   const track=$('track'), sound=$('sound'), seek=$('seek'), elapsed=$('elapsed');
   const player=$('player'), timeline=seek.closest('.timeline'), words=$('words');
   let display=()=>{}, last=-1, startOnTap=true;
-  let dragging=false, preview=null, waitTimer;
+  const main=document.querySelector('main'), mute=$('mute');
+  const stream=attachStream(track);
+  let pointer=null, preview=null, waitTimer;
 
   function paint() {
-    const t=preview ?? track.currentTime;
+    const t=preview ?? stream.time();
     if (!Number.isFinite(t)) return;
+    main.classList.toggle('instrumental',t<vocalStart);
+    display(t);
     const tenth=Math.floor(t*10);
     if (tenth===last) return;
     last=tenth;
-    display(t);
     const total=Number(seek.max);
-    if (!dragging) seek.value=t;
+    if (pointer===null) seek.value=t;
     timeline.style.setProperty('--played',100*t/total+'%');
     const clock=format(t);
     if (elapsed.textContent!==clock) elapsed.textContent=clock;
@@ -106,15 +101,17 @@ export function setupMusic(notify) {
       },350);
     }
   }
-  function play(automatic=false) {
-    if (!automatic) startOnTap=false;
-    if (track.error) track.load();
-    track.play().catch(error=>{
-      if (error.name==='AbortError') return;
+  async function play(automatic=false) {
+    try {
+      if (track.error) stream.retry();
+      await track.play();
+      return true;
+    } catch(error) {
+      if (error.name==='AbortError') return false;
       playback();
-      if (automatic && error.name==='NotAllowedError') return;
-      notify('音乐暂时无法播放，轻点播放键重试');
-    });
+      if (!(automatic && error.name==='NotAllowedError')) notify('音乐暂时无法播放，轻点播放键重试');
+      return false;
+    }
   }
   track.addEventListener('durationchange',()=>{
     if (!Number.isFinite(track.duration) || track.duration<=0) return;
@@ -126,34 +123,48 @@ export function setupMusic(notify) {
   for (const event of ['play','pause','playing','waiting','seeking','seeked','canplay','error']) {
     track.addEventListener(event,playback);
   }
-  track.addEventListener('seeked',paint);
+  for (const event of ['seeked','timeupdate','loadedmetadata']) track.addEventListener(event,paint);
   sound.onclick=()=>{
-    startOnTap=false;
     if (track.paused || track.error) play();
-    else track.pause();
+    else {
+      startOnTap=false;
+      track.pause();
+    }
   };
+  function volume() {
+    mute.setAttribute('aria-pressed',String(track.muted));
+    mute.title=track.muted?'取消静音':'静音';
+    mute.setAttribute('aria-label',mute.title);
+  }
+  mute.onclick=()=>{track.muted=!track.muted;volume();};
+  track.addEventListener('volumechange',volume);
+  volume();
 
-  // Moving the thumb previews the timestamp and lyric only. A drag, however
-  // long, submits a single media seek when the user releases the thumb.
-  function finish() {
-    dragging=false;
-    if (preview===null) return;
-    const target=preview;
+  // Moving the thumb previews the timestamp and lyric only. The release
+  // commits one seek and retains the user gesture needed to start playback.
+  function jump(target) {
+    pointer=null;
     preview=null;
-    if (startOnTap || track.error) play();
-    track.currentTime=target;
+    if (track.error) stream.retry();
+    stream.seek(target);
+    last=-1;
     paint();
+    return play();
+  }
+  function finish() {
+    pointer=null;
+    if (preview!==null) jump(preview);
   }
   seek.addEventListener('pointerdown',e=>{
-    if (e.isPrimary && e.button===0) dragging=true;
+    if (e.isPrimary && e.button===0) pointer=e.pointerId;
   });
   seek.addEventListener('input',()=>{
     preview=Number(seek.value);
     paint();
-    if (!dragging) finish();
+    if (pointer===null) finish();
   });
-  window.addEventListener('pointerup',e=>{if (dragging && e.isPrimary) finish();});
-  window.addEventListener('pointercancel',e=>{if (dragging && e.isPrimary) finish();});
+  window.addEventListener('pointerup',e=>{if (e.pointerId===pointer) finish();});
+  window.addEventListener('pointercancel',e=>{if (e.pointerId===pointer) finish();});
   seek.addEventListener('blur',finish);
   words.onclick=()=>{
     const panel=$('lyrics');
@@ -164,9 +175,11 @@ export function setupMusic(notify) {
   };
   const unlock=()=>{if (startOnTap && track.paused) play();};
   for (const id of ['tree','colors','spread','show','unbox']) {
-    $(id).addEventListener('click',unlock,{once:true});
+    $(id)?.addEventListener('click',unlock);
   }
-  attachStream(track);
+  paint.play=()=>play();
+  paint.restart=()=>jump(0);
+  paint();
   play(true);
   return paint;
 }

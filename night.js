@@ -1,4 +1,4 @@
-import { glow, glint, random, paint, TAU } from './textures.js';
+import { glow, glint, random, paint, TAU } from './textures.js?v=4';
 
 const { sin, cos, exp, min, max, floor, pow } = Math;
 const colors = ['#ff8bc3','#ff4f75','#6eedff','#a594ff','#ffba7a','#83ffd9'];
@@ -54,7 +54,7 @@ export class Night {
     this.h=height;
     this.unit=min(height,width*1.32);
     this.factor=clamp(this.unit/850,.75,1.5);
-    this.count=floor(clamp(width*height/6900,71,405));
+    this.count=floor(clamp(width*height/2930,101,595));
   }
 
   // A shell follows a decelerating ascent. The stars spread on a sphere
@@ -110,18 +110,18 @@ export class Night {
     }
     if (this.sparks.length>225) this.sparks.splice(0,this.sparks.length-225);
   }
-  sky(layer,time) {
+  sky(layer,time,calm,opening) {
     const {quad}=layer;
     const {w,h}=this;
     layer.additive(true);
     for (const p of this.distant) {
-      const a=pow(.5+.5*sin(time*1.8+p.phase),4);
+      const a=pow(.5+.5*sin((calm?0:time*1.8)+p.phase),4);
       if(a<.04) continue;
-      const d=p.size*this.factor;
+      const d=p.size*this.factor*.64;
       quad(stars[1],p.x*w,p.y*h,d,d,a*.74);
     }
     const meteor=time%9.4;
-    if (meteor<1.3) {
+    if (!calm && !opening && meteor<1.3) {
       const j=floor(time/9.4);
       const u=meteor/1.3;
       const x=w*(.72+sin(j*4)*.23)-u*this.unit*.46;
@@ -195,8 +195,8 @@ export class Night {
     for(let i=0;i<this.count;i++) {
       const p=this.flakes[i];
       const x=((p.x*(w+60)+time*(p.drift*15+13*p.z)+18*sin(p.phase+time*.63))%(w+60))-30;
-      const y=(p.y*(h+50)+time*(16+p.z*77+p.drift*15))%(h+50)-25;
-      const size=(2+p.z*6+(p.z>.95?18:0))*this.factor;
+      const y=(p.y*(h+50)+time*(7+p.z*34+p.drift*13))%(h+50)-25;
+      const size=(1.5+p.z*4+(p.z>.95?11:0))*this.factor;
       const alpha=(.22+p.drift*.53)*(.76+sin(time+p.phase)*.23)*(p.z>.95?.22:1);
       quad(flake,x,y,size,size,alpha);
     }

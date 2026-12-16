@@ -1,426 +1,266 @@
-import { paint, crown, flare, glow, random, TAU } from './textures.js';
+import {random, TAU, glow, glint, flare} from './textures.js?v=4';
+import {Opening} from './opening.js?v=4';
 
-const { sin,cos,min,max,abs,sqrt,PI }=Math;
-const clamp=t=>max(0,min(1,t));
-function smooth(t) {
-  const u=clamp(t);
-  return u*u*(3-2*u);
-}
-const envelope=t=>14+412*Math.max(0,t)**.99;
+const {sin,cos,min,max,abs,sqrt,exp}=Math;
+const clamp=x=>max(0,min(1,x));
+const smooth=t=>{const u=clamp(t);return u*u*(3-2*u)};
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-
-// Midtones, bloom, pearl, cool edge, lilac, and contrasting pin lights.
-export const themes = [
-  ['#ff398d','#ff89bf','#fff3fb','#6573ff','#c382ff','#ffd4b2'],
-  ['#3268ff','#66ceff','#edffff','#8554ff','#90acff','#bbfffb'],
-  ['#00c69e','#75ffe0','#f0ffef','#2b7bff','#70eaff','#e4ff98'],
-  ['#ff763f','#ffbf76','#fff9df','#ca628d','#ff9e99','#ffffff']
+const floor=645, center=371, crown=102;
+export const themes=[
+  ['#0a2448','#255384','#417dba','#6cace4','#a6ccf0','#e7f9ff'],
+  ['#411338','#882f68','#bf5896','#ec8cb9','#ffd1e5','#fff6fb'],
+  ['#092e3c','#10605f','#25998e','#51c7b6','#90ebd7','#e5fff7'],
+  ['#45202d','#924334','#ce7341','#ffa963','#ffd390','#fff6da']
 ];
-const colors=themes.map(palette=>palette.map(rgb));
-function optics([base,light,white,cool,edge]) {
+const palettes=themes.map(p=>p.map(rgb));
+function optics(palette){
   return {
-    fog:glow(base,base), shade:glow(cool,cool), veil:glow(light,edge),
-    ember:glow(light,base,true), frost:glow(white,cool,true),
-    shine:flare(light), crystal:crown(light),
-    thread:paint(16,32,c=>{
-      const g=c.createLinearGradient(0,0,0,32);
-      for(const [p,col] of [[0,base+'00'],[.36,light+'56'],[.5,white],[.64,light+'56'],[1,base+'00']])
-        g.addColorStop(p,col);
-      c.fillStyle=g;
-      c.fillRect(0,0,16,32);
-    })
+    mist:glow(palette[3],palette[2]), frost:glow(palette[5],palette[3],true),
+    lamp:glow('#fff1c1','#f8b455',true), starlight:glint(palette[5]),
+    rays:flare('#ffdfad'), amber:glow('#ffdb8d','#ffab43')
   };
 }
 
-// Compose a conifer from nested fans of light. Every point has a persistent
-// home on the tree and a separate destination on a tilted, rotating disk.
-function makeParticles() {
-  const rnd=random(420025);
-  const scatter=()=>rnd()+rnd()+rnd()-1.5;
-  const items=[];
-  function add(kind,y,r,a,d,ink,energy,extra={}) {
-    items.push({kind,y,r,sa:sin(a),ca:cos(a),d,ink,energy,
-      phase:rnd()*TAU,rate:1.2+rnd()*2.5,...extra});
+// Coordinates are in the 1440 x 792 composition, relative to the tree's axis.
+// A needle remembers both its position on a branch and its orbit when scattered.
+function makeTree(){
+  const r=random(196218);
+  const n=(s=1)=>s*(r()+r()+r()-1.5);
+  const points=[];
+  function add(x,y,z,diameter,ink,kind){
+    const phase=r()*TAU;
+    const arm=r()<.49;
+    const orbit=.07+.91*(arm?r()**.86:sqrt(r()));
+    const alt=clamp((642-y-.171*z)/519);
+    points.push({x,y,z,diameter,ink,kind,phase,rate:1.2+r()*2.5,
+      orbit,azimuth:arm ? orbit*6.35+(r()<.5?Math.PI:0)+n(.26) : phase,
+      altitude:(arm?.07:.85*sqrt(1-orbit*orbit))*n(),lift:80+146*r(),
+      delay:.015+.14*(1-alt)+.09*r(),sweep:1.65+1.6*r(),alt,
+      riseTime:1.77+2.04*alt+n(.215)+.125*r(),px:x,py:y,zNext:-1,
+      glint:kind==='pine'&&r()<.013});
   }
-  for(let level=0;level<16;level++) {
-    const t=(level+.78)/16;
-    const n=12+Math.round(19*t);
-    for(let i=0;i<n;i++) {
-      const a=(i+rnd()*.48)*TAU/n+level*2.4;
-      const height=t*978+(rnd()-.5)*35;
-      const span=envelope(t)*(.86+.19*rnd());
-      const bend=.3*scatter();
-      const fall=min(height-1,54+t*(68+90*rnd()));
-      const weight=.73+.58*rnd();
-      for(let j=0;j<48+40*t;j++) {
-        const along=rnd()**.75;
-        const twig=rnd()**2 * (1-along)*.5;
-        const radius=(.13+.87*along+twig*.94)*span;
-        const y=height-(1-along)*fall+sin(PI*along)*(.21*fall) -
-          twig*span*.28+(9+14*t)*scatter();
-        const phi=a+bend*(1-along)+twig*(j%2?-1:1)+scatter()*.085;
-        const roll=rnd();
-        const ink=roll<.30 ? 0 : roll<.56 ? 1 : roll<.73 ? 2 : roll<.86 ? 3 : 4;
-        add('pine',y,radius,phi,1.84+4.1*rnd()**2,ink,
-          weight*(.38+.81*along)*(.7+.71*rnd()));
+  for(let k=0;k<24;k++){
+    const t=(k+.69)/24, levels=8+Math.floor(t*14),w=10+183*t;
+    for(let j=0;j<levels;j++){
+      const a=j/levels*TAU+k*2.4+n(.42),reach=w*(.75+r()*.29);
+      const bend=n(.38),height=128+503*t+n(13),drop=12+reach*(.19+.16*r());
+      const snow=r()*.07;
+      for(let i=0;i<116;i++){
+        const q=r()**.81,twig=(1-q*.64)*(.02+.25*r()**1.9);
+        const phi=a+bend*(1-q)+n(twig*1.3),rad=q*reach;
+        const x=sin(phi)*rad+n(4),z=cos(phi)*rad;
+        const y=height-drop*(1-q)**1.74+n(4+t*5)-twig*w*.37+q*q*.04*reach;
+        if(y<123||y+z*.171>649)continue;
+        const l=(q+.45*r())*.78+.07+snow;
+        const ink=l<.44?0:l<.56?1:l<.7?2:l<.86?3:r()<.78?4:5;
+        add(x,y,z,1.83+3.44*r()**2.4,ink,'pine');
       }
     }
   }
-
-  // Bright, upswept bough tips mark the edges of the tiers.
-  for(let tier=1;tier<=9;tier++) {
-    const t=tier/9;
-    const count=6+tier;
-    for(let i=0;i<count;i++) {
-      const a=(i+.1*scatter())*TAU/count+tier*2.4;
-      const reach=envelope(t)*(.92+rnd()*.155);
-      const yTop=966*t-12+scatter()*20;
-      const rise=47+90*t;
-      const shade=rnd();
-      for(let j=0;j<92;j++) {
-        const u=rnd()**.74;
-        const w=(1-u)*17+4;
-        const r=reach*(.26+.74*u)+w*scatter();
-        const y=yTop-rise*(1-u)**2+27*sin(PI*u)+scatter()*w;
-        const ink=rnd()>.65 ? 2 : shade<.35?3:shade<.7?4:1;
-        add('fan',y,r,a+(1-u)*.42+scatter()*.07,2+rnd()*2.8,ink,
-           (.54+u)*(.47+.73*rnd()));
-      }
-    }
+  for(let i=0;i<1560;i++){
+    const t=r(),a=TAU*r(),radius=(13+201*t)*(.81+.22*r()+.72*r()**5);
+    add(radius*sin(a),128+503*t+n(27),radius*cos(a),.74+2.02*r()**2,4,'dust');
   }
-
-  // Three intertwined strands describe one spiral. Only neighbors on the
-  // same strand are connected, and the lines dissolve before disassembly.
-  for(let strand=0;strand<3;strand++) {
-    let last=null;
-    for(let j=0;j<=840;j++) {
-      const u=j/840, t=.018+u*.944;
-      const a=u*TAU*4.26-.68;
-      const y=t*975+14*sin(a*1.46)+strand*(11+10*cos(a*1.28));
-      const r=envelope(t)*(1.04+.044*sin(a*1.5))+18+strand*(6+7*sin(a));
-      add('strand',y,r,a,2.4+rnd()*2,strand===0?2:strand===1?1:4,
-          strand===0?.95:.62,{last,strand});
-      last=items.at(-1);
-      if(strand===0) {
-        for(let i=0;i<4;i++) {
-          const drift=5+rnd()**2*62;
-          add('silk',y+scatter()*drift,r+scatter()*drift,a+scatter()*.1,
-            1.45+3.6*rnd()**3,rnd()<.42?2:rnd()<.68?1:5,.48+rnd()*.54);
-        }
-      }
-    }
+  for(let i=0;i<1320;i++){
+    const v=(i+18)/1338,a=v*5.15*TAU-.27,w=8+v*177;
+    add(w*sin(a)+n(5),128+v*483+n(6),w*cos(a),i%9?.65+.95*r():2.1+.8*r(),5,'lamp');
   }
-
-  for(let i=0;i<1960;i++) {
-    const t=rnd()**.68;
-    const y=t*974;
-    const r=envelope(t)*(.74+rnd()*.4)+rnd()**4*(65+135*t);
-    add('dust',y,r,rnd()*TAU,1.68+5.5*rnd()**3,rnd()<.48?1:rnd()<.41?3:2,.4+.54*rnd());
-  }
-  for(let i=0;i<397;i++) {
-    const t=.018+.965*rnd()**.64;
-    add('spark',t*975,envelope(t)*(.68+.44*rnd()),rnd()*TAU,
-      4+7*rnd()**2,[0,1,2,2,3,4,5][i%7],.8+rnd()*.73,{rays:i%5===0});
-  }
-  for(const p of items) {
-    const arm=p.kind==='strand' || p.kind==='silk' || rnd()<.34;
-    p.radius = arm ? .073+.89*rnd()**.86 : .10+.87*sqrt(rnd());
-    p.azimuth = arm ? p.radius*6.35 + (rnd()<.5 ? PI : 0) + scatter()*.26 : p.phase;
-    p.altitude = (arm?.084:.86*sqrt(1-p.radius**2))*scatter();
-    p.sweep = 1.65 + rnd()*1.6;
-    p.lift = 128+320*rnd();
-    p.delay = clamp(.015+.14*p.y/1000+.095*rnd());
-  }
-  return items;
+  return points;
 }
 
 export class Tree {
-  constructor() {
-    this.items=makeParticles();
-    this.angle=0;
-    this.velocity=0;
-    this.theme=0;
-    this.wave=null;
-    this.spin=null;
-    this.spread=0;
-    this.dispersed=false;
-    this.orbitTurn=0;
-    this.sprites=themes.map(optics);
-    this.lake=new Lake();
-    this.data=new Float32Array(6*(this.items.length+this.lake.count));
+  items=makeTree();
+  opening=new Opening(this.items);
+  sprites=themes.map(optics);
+  data=new Float32Array(this.items.length*6);
+  bins=new Int32Array(86);
+  theme=0; angle=0; velocity=0; spread=0; dispersed=false; orbitTurn=0;
+  constructor(){
+    const r=random(418);
+    this.reflection=Array.from({length:1536},()=>{
+      const t=r()**1.7;
+      return {x:(r()+r()+r()-1.5)*(232-100*t),y:t*173,w:3+r()*(8+13*t),
+              a:r()*(1-t*.89),phase:r()*TAU};
+    });
   }
-
-  textures() {
-    return this.sprites.flatMap(Object.values);
+  textures(){return [...this.sprites.flatMap(Object.values),...this.opening.textures]}
+  resize(w,h,scale){
+    this.width=w;
+    this.height=h;
+    this.scale=scale;
+    this.orbitWidth=min(800,.48*w/scale);
+    this.orbitHeight=min(318,h*.345/scale);
+    this.incline=w/h<=1.05?.85:.54;
   }
-
-  resize(w,h,bottom,safeTop,wordsBottom=0) {
-    const mobile=w/h<=.84 || (w<=600 && h>w);
-    const edge=bottom-h*(mobile?.042:.033);
-    const start=max(wordsBottom,safeTop+h*(mobile?.12:.029));
-    const space=edge-start;
-    this.scale=max(.01,min(space/1230, w/940));
-    this.widthFactor=min(1,w/(1160*this.scale));
-    this.cx=w/2;
-    this.cy=start+165*this.scale+max(0,space-1230*this.scale)*.48;
-    this.orbitWidth=min(1440,.47*w/this.scale);
-    this.orbitHeight=min(607,(this.cy+433*this.scale-safeTop)/this.scale);
-    this.incline=mobile?.84:.57;
-    this.orbitScale=min(1,sqrt(this.orbitWidth/900));
-    this.halfWidth=w/(2*this.scale);
-    this.bottom=(h-this.cy)/this.scale;
+  pick(x,y){
+    const dx=(x-this.cx)/this.scale,dy=(y-this.cy)/this.scale;
+    if(this.dispersed)return 'gather';
+    if(Math.hypot(dx,dy-crown)<43)return 'star';
+    if(dy>=640&&dy<719&&abs(dx)<197)return 'reflection';
+    return dy>120&&dy<640&&abs(dx)<24+(dy-120)*.38?'branch':'sky';
   }
-
-  pick(x,y) {
-    const dx=(x-this.cx)/this.scale, dy=(y-this.cy)/this.scale;
-    if(this.dispersed)
-      return Math.hypot(dx/this.orbitWidth,(dy-433)/this.orbitHeight)<1 ? 'gather' : 'sky';
-    if(Math.hypot(dx,dy-this.starY)<109) return 'star';
-    if(dy>940 && dy<1110 && abs(dx)<500) return 'reflection';
-    if(dy>=0 && dy<980 && abs(dx)<envelope(dy/980)*this.widthFactor+66) return 'branch';
-    return 'sky';
-  }
-
-  next(time) {
+  next(time){
     this.theme=(this.theme+1)%themes.length;
     this.spin={at:time,angle:this.angle};
     this.velocity=0;
-    this.wave={at:time,x:0,y:990};
+    this.wave={at:time,x:0,y:625};
   }
-
-  light(time,x,y) {
+  light(time,x,y){
     this.wave={at:time,x:(x-this.cx)/this.scale,y:(y-this.cy)/this.scale};
   }
-
-  toggleSpread(reduceMotion=false) {
+  toggleSpread(calm){
     this.dispersed=!this.dispersed;
     this.spin=this.wave=null;
     this.velocity=0;
-    if(reduceMotion) this.spread=Number(this.dispersed);
+    if(calm)this.spread=Number(this.dispersed);
     return this.dispersed;
   }
-
-  get starY() {
-    return -56+489*smooth(this.spread);
+  reset(){
+    this.angle=this.spread=this.orbitTurn=this.velocity=0;
+    this.dispersed=false;
+    this.wave=this.spin=null;
   }
-
-  // This path is shared by WebGL and the 2D renderer. Additive lights don't
-  // need a depth sort, so the cost of projecting a frame stays linear.
-  project(now=0) {
-    const sa=sin(this.angle),ca=cos(this.angle);
-    const phase=this.angle+this.orbitTurn, tilt=this.incline, rise=sqrt(1-tilt*tilt);
-    for(const p of this.items) {
-      const dir=p.sa*ca+p.ca*sa, face=p.ca*ca-p.sa*sa;
-      const z=face*p.r;
-      let x=dir*p.r*this.widthFactor, y=p.y+z*.127;
-      if(p.kind==='dust') {
-        x+=14*cos(now*.53+p.phase);
-        y+=18*sin(now*.75+p.phase);
-      }
-      p.prevX=p.x;p.prevY=p.py;
-      p.facing=face;
-      const f=this.spread>0 ? smooth((this.spread-p.delay)/.73) : 0;
-      p.fly=f;
-      if(f>0) {
-        const a=p.azimuth+phase+(1-f)*p.sweep;
-        const u=sin(a)*p.radius,v=cos(a)*p.radius;
-        const h=p.altitude*rise+v*tilt;
-        const depth=v*rise-p.altitude*tilt;
-        x+=(this.orbitWidth*(.926*u+.378*h)-x)*f;
-        y+=(433+this.orbitHeight*(.926*h-.378*u)-y)*f-p.lift*f*(1-f);
-        p.depth=z+(depth*535-z)*f;
-        p.zoom=1+((.95+.32*depth)*this.orbitScale-1)*f;
-      } else {
-        p.depth=z;
-        p.zoom=1;
-      }
-      p.x=x;p.py=y;
-    }
-  }
-
-  advance(time,dt,idle) {
-    if(this.spin) {
+  advance(time,dt,idle){
+    if(this.spin){
       const u=min(1,(time-this.spin.at)/1.12);
       this.angle=this.spin.angle+2.4*(1-(1-u)**3);
-      if(u===1) this.spin=null;
-    } else if(idle) {
-      this.angle+=(.128+this.velocity)*dt;
-      this.velocity*=Math.exp(-3.15*dt);
+      if(u===1)this.spin=null;
+    }else if(idle){
+      this.angle+=(.102+this.velocity)*dt;
+      this.velocity*=exp(-3.15*dt);
     }
-    if(this.wave && time-this.wave.at>1.7) this.wave=null;
+    if(this.wave&&time-this.wave.at>1.65)this.wave=null;
     const before=this.spread;
-    this.spread=this.dispersed ? min(1,before+dt/2.08) : max(0,before-dt/1.86);
-    if(idle) this.orbitTurn+=.185*this.spread*dt;
-    if(before && this.spread===0) this.light(time,this.cx,this.cy+940*this.scale);
-    return before!==this.spread;
+    this.spread=this.dispersed?min(1,before+dt/2.05):max(0,before-dt/1.84);
+    if(idle)this.orbitTurn+=.185*this.spread*dt;
+    if(before&&this.spread===0)this.light(time,this.cx,this.cy+floor*this.scale);
   }
-
-  draw(layer,time,dt,idle,calm=false) {
-    const moving=this.advance(time,dt,idle);
-    const clock=calm?0:time;
-    const open=smooth(this.spread);
-    const flash=4*open*(1-open);
-    this.project(clock);
-    const tex=this.sprites[this.theme], palette=colors[this.theme];
+  lake(layer,t,clock,tex){
     const {quad}=layer;
-    const wave=this.wave, radius=wave?(time-wave.at)*830:0;
-    const data=this.data;
+    const k=smooth((t-.895)/.22)*(1-.73*this.spread);
+    if(!k)return;
+    quad(tex.mist,0,floor,495,68,k*.28);
+    quad(tex.frost,0,floor,567,8,k*.89);
+    quad(tex.mist,0,floor+23,373,135,k*.23);
+    for(const p of this.reflection){
+      const light=.5+.5*sin(p.phase+clock*4.12);
+      quad(p.phase>5.9?tex.lamp:tex.frost,p.x+sin(clock*1.62+p.phase)*6,
+        floor+p.y+sin(clock*2.54+p.phase),p.w*(1.48+light),2.9,k*p.a*(.36+1.04*light));
+    }
+  }
+  // Re-bin by depth as the user turns the tree, then paint its dense needles
+  // back to front. Light sprites remain additive, even when the branches part.
+  project(t,time,clock,layer,tex){
+    const points=this.items, ca=cos(this.angle),sa=sin(this.angle);
+    const tilt=this.incline,rise=sqrt(1-tilt*tilt),phase=this.angle+this.orbitTurn;
+    const wave=this.wave,radius=wave?(time-wave.at)*420:0;
+    const palette=palettes[this.theme],data=this.data;
+    const {quad}=layer;
+    const dispersed=this.spread>0;
+    const open=smooth(this.spread),flash=4*open*(1-open);
+    this.bins.fill(-1);
+    const orbitX=(this.width*.5-this.cx)/this.scale;
+    const orbitY=(this.height*.43-this.cy)/this.scale;
+    for(let i=0;i<points.length;i++){
+      const p=points[i];
+      if(t<p.riseTime-.15)continue;
+      let z=p.z*ca-p.x*sa,x=p.x*ca+p.z*sa,y=p.y+z*.171;
+      let f=0;
+      if(p.kind==='dust'){
+        x+=5*cos(clock*.53+p.phase);
+        y+=6*sin(clock*.75+p.phase);
+      }
+      if(dispersed){
+        f=smooth((this.spread-p.delay)/.73);
+        const a=p.azimuth+phase+(1-f)*p.sweep;
+        const u=sin(a)*p.orbit,v=cos(a)*p.orbit,h=p.altitude*rise+v*tilt;
+        x+=(orbitX+this.orbitWidth*(.926*u+.378*h)-x)*f;
+        y+=(orbitY+this.orbitHeight*(.926*h-.378*u)-y)*f-p.lift*f*(1-f);
+        z+=(230*(v*rise-p.altitude*tilt)-z)*f;
+      }
+      const blink=.5+.5*sin(clock*p.rate+p.phase);
+      const pulse=wave?max(0,1-abs(sqrt((x-wave.x)**2+(y-wave.y)**2)-radius)/69):0;
+      const k=t>=4.54?1:smooth((t-p.riseTime+.15)/.44);
+      const light=p.kind==='lamp'?smooth((t-4-.003*(p.y-128))/.26):k;
+      const pearl=p.glint||p.kind==='lamp';
+      if(pearl&&light>.01){
+        const front=clamp(.5+.013*z);
+        const glow=light*(p.kind==='lamp'?(.03+.34*front):.48+.25*front)*(.57+.42*blink);
+        const size=p.diameter*(3.6+2*blink+pulse);
+        quad(p.kind==='lamp'||p.phase>5.1?tex.lamp:tex.frost,x,y,size,size,glow);
+        if(p.glint&&p.phase<1.64)quad(tex.starlight,x,y,size*1.2,size*1.34,glow);
+        if(flash>.015){
+          const dx=x-p.px,dy=y-p.py,len=sqrt(dx*dx+dy*dy);
+          if(len>.01)quad(tex.frost,x-dx*.62,y-dy*.62,min(97,len*6),5,flash*.55,dx/len,dy/len);
+        }
+      }
+      if(light===0)continue;
+      p.px=x;p.py=y;
+      p.size=p.diameter*(1+f*(-.29+z*.0009)+pulse*.55)*light;
+      p.value=(.93+.11*blink+.71*pulse)*(.92+.08*light);
+      if(p.kind==='dust')p.value*=.58+.42*blink;
+      if(f>0)p.value=(.52+blink*.55)*(1+.53*flash);
+      p.color=f>.15?(p.phase>5.57?5:1+i%4):p.ink;
+      if(k<.94&&p.color<2)p.color=k<.62?3:2;
+      const bin=max(0,min(this.bins.length-1,Math.floor((z+258)/6)));
+      p.zNext=this.bins[bin];
+      this.bins[bin]=i;
+    }
+    let j=0;
+    for(let i of this.bins){
+      while(i!==-1){
+        const p=points[i],color=palette[p.color];
+        data[j++]=p.px;data[j++]=p.py;data[j++]=p.size;
+        data[j++]=color[0]*p.value;data[j++]=color[1]*p.value;data[j++]=color[2]*p.value;
+        i=p.zNext;
+      }
+    }
+    const solid=open<.72;
+    layer.additive(!solid);
+    layer.points(data,j,solid);
+    layer.additive(true);
+    // Surface glints and a strand of tiny warm lights sit over the snow.
+    for(const p of points){
+      if(!(p.glint||p.kind==='lamp')||t<p.riseTime)continue;
+      const z=p.z*ca-p.x*sa;
+      if(z<0&&!open)continue;
+      if(p.kind==='lamp'&&!open&&p.diameter<2)continue;
+      const blink=.5+.5*sin(p.rate*clock+p.phase);
+      const lamp=p.kind==='lamp';
+      const a=lamp?smooth((t-4-.003*(p.y-128))/.25):smooth((t-p.riseTime)/.31);
+      const size=p.diameter*(2.95+blink*1.7);
+      if(a>0){
+        quad(lamp||p.phase>5.1?tex.lamp:tex.frost,p.px,p.py,size,size,a*(lamp?.51:.86)*(.57+.4*blink));
+        if(p.glint&&p.phase<1.76)quad(tex.starlight,p.px,p.py,size,size*1.15,a*.91);
+      }
+    }
+  }
+  draw(layer,time,dt,idle,calm,t){
+    if(t>=4.46)this.advance(time,dt,idle);
+    const clock=calm?0:time;
+    const tex=this.sprites[this.theme];
     layer.origin(this.cx,this.cy,this.scale);
     layer.additive(true);
-    const canted=1-smooth(this.spread/.125);
-    const {widthFactor:w}=this;
-    quad(tex.fog,0,588,1060*w,1250,.13);
-    quad(tex.shade,-130*w,639,930*w,1120,.12);
-    let n=this.lake.draw(layer,clock,this,tex,palette,data);
-    for(const p of this.items) {
-      const {x,py:y,fly:f,zoom}=p;
-      const front=smooth((p.facing+.56)/1.56);
-      const depth=.25+.75*front;
-      const tw=.5+.5*sin(clock*p.rate+p.phase);
-      const pulse=wave?max(0,1-abs(sqrt((x-wave.x)**2+(y-wave.y)**2)-radius)/130):0;
-      const face=p.kind==='strand'||p.kind==='silk' ? .16+.84*front : depth;
-      let light=(.43+.59*tw)*p.energy*(face*(1-f)+f*.77);
-      let size=p.d*zoom*(.88+.24*tw+.65*pulse);
-      const ink=palette[p.ink];
-      if(p.kind==='strand') {
-        const last=p.last;
-        if(canted>0 && last) {
-          const dx=x-last.x, dy=y-last.py;
-          const d=sqrt(dx*dx+dy*dy);
-          if(d>.01 && d<27) {
-            quad(tex.thread,x-dx/2,y-dy/2,d+1.15,p.strand===0?8:4,
-              (.73-.18*p.strand)*(.13+.87*front)*canted,dx/d,dy/d);
-          }
-        }
-        if(!p.strand) {
-          const beam=sin(p.y*.031-clock*2.7);
-          quad(tex.ember,x,y,38+beam*14,38+beam*14,(.11+.07*beam)*face*(1-f));
-        }
-      }
-      if(p.kind==='spark') {
-        const twinkle=tw**5, r=size*(5+twinkle*3+2*pulse);
-        const a=(.38+.56*twinkle)*((1-f)*depth+f);
-        quad(p.ink===3 || p.ink===4?tex.frost:tex.ember,x,y,r,r,a);
-        if(p.rays) {
-          const span=size*(4+7*twinkle);
-          quad(tex.shine,x,y,span,span*1.16,a);
-        }
-        if(moving && p.prevX!==undefined) {
-          const dx=x-p.prevX, dy=y-p.prevY;
-          const speed=sqrt(dx*dx+dy*dy);
-          if(speed>.01) {
-            const length=min(167,speed*.109/dt)*zoom;
-            const u=dx/speed,v=dy/speed;
-            quad(tex.ember,x-u*length*.27,y-v*length*.27,length*1.6,11*zoom,flash*.53,u,v);
-          }
-        }
-      }
-      if(p.kind==='dust') light*=.7+.65*tw;
-      if(p.kind==='fan' && p.d>4.25) {
-        const r=p.d*(6+2*tw);
-        quad(p.ink===3?tex.shade:tex.fog,x,y,r,r,light*.078*(1-f));
-      }
-      if(layer.fallback && p.kind==='pine' && p.d<2.17) continue;
-      light*=1+pulse*1.78;
-      data[n++]=x; data[n++]=y; data[n++]=size;
-      data[n++]=ink[0]*light; data[n++]=ink[1]*light; data[n++]=ink[2]*light;
+    this.lake(layer,t,clock,tex);
+    if(t<5.56)this.opening.behind(layer,t,this.width/(2*this.scale));
+    if(t>1.37){
+      layer.quad(tex.mist,0,364,551,786,.19*smooth((t-1.72)/1.96));
+      this.project(t,time,clock,layer,tex);
     }
-    layer.points(data,n);
-    this.crown(quad,tex,clock,flash);
+    if(t<5.56)this.opening.above(layer,t);
+    if(t>3.93){
+      const open=smooth(this.spread);
+      const x=open*(this.width/2-this.cx)/this.scale;
+      const y=crown+open*((this.height*.43-this.cy)/this.scale-crown);
+      const pulse=exp(-(((t-4.15)/.18)**2));
+      const k=smooth((t-3.93)/.2)*(.97+.05*cos(clock*2.45)+.44*pulse);
+      const {quad}=layer;
+      quad(tex.amber,x,y,180*k,180*k,.39);
+      quad(tex.lamp,x,y,93*k,93*k,.99);
+      quad(tex.rays,x,y,76*k,98*k,.99);
+      quad(tex.lamp,x,y,(255+280*pulse)*k,3.1*k,.85);
+      quad(tex.lamp,x,y,2.9*k,175*k,.77);
+    }
     layer.additive(false);
-  }
-
-  crown(quad,tex,time,flash) {
-    const y=this.starY;
-    const pulse=.5+.5*sin(time*2.34);
-    const d=158+5*pulse+18*flash;
-    quad(tex.fog,0,y,470,460,.43+.11*pulse);
-    quad(tex.ember,0,y,202,202,.6);
-    quad(tex.crystal,0,y,d,d,1);
-    quad(tex.shine,0,y,284,330,.76);
-    quad(tex.shine,0,y,166,166,.5,cos(time*.2),sin(time*.2));
-    quad(tex.ember,0,y,585,4,.56);
-    quad(tex.shine,0,y-d*.45,47,70,.69+.3*pulse);
-    quad(tex.shine,d*.421,y-d*.14,48,50,1-pulse);
-  }
-}
-
-// A low plane of drifting pin lights. Nearer rows spread farther apart,
-// with broken horizontal highlights directly below the tree.
-class Lake {
-  constructor() {
-    const r=random(1912);
-    this.field=Array.from({length:7700},()=>({
-      u:2*r()-1, v:r(), phase:TAU*r(), d:r()**3, ink:[0,1,4,3,2][Math.floor(r()*5)]
-    }));
-    this.rings=Array.from({length:1850},(_,i)=>({
-      a:r()*TAU,r:300+(i%3)*102+(r()-.5)*(i%3===2?95:36),h:r(),p:r()*TAU
-    }));
-    this.rows=24;
-    this.columns=292;
-    this.count=this.field.length+this.rings.length+this.rows*this.columns;
-  }
-
-  draw(layer,clock,tree,tex,palette,data) {
-    const {quad}=layer;
-    const {halfWidth:hw,widthFactor:w,bottom}=tree;
-    const floor=1034;
-    const glow=1-tree.spread*.72;
-    quad(tex.fog,0,floor,1680*w,307,.26*glow);
-    quad(tex.veil,0,floor,910*w,67,.35*glow);
-    quad(tex.ember,0,floor,1110*w,15,.79*glow);
-    quad(tex.shade,0,floor+30,2190*w,211,.08);
-    let n=0;
-    const step=layer.fallback?2:1;
-    for(let i=0;i<this.field.length;i+=step) {
-      const p=this.field[i];
-      const v=p.v, dist=v*v, x=hw*p.u;
-      const wave=sin(x*.007-clock*.31+v*4)*28 + sin(x*.011+v*6.2+clock*.42)*29;
-      const y=814+dist*(bottom-777)+(1-v)*wave;
-      const flicker=.57+.43*sin(clock*1.62+p.phase);
-      const z=1.6+v*3.6;
-      const alpha=(.25+.71*flicker)*(.34+.81*p.d)*smooth(v*4.5)*(.6+.4*glow);
-      const rgb=palette[p.ink];
-      data[n++]=x;data[n++]=y;data[n++]=1.3+p.d*z;
-      data[n++]=rgb[0]*alpha;data[n++]=rgb[1]*alpha;data[n++]=rgb[2]*alpha;
-      if(p.d>.92 && v>.57) {
-        quad(p.ink===3?tex.frost:tex.ember,x,y,7+z*7,7+z*7,alpha*.25);
-      }
-      if(i<610) {
-        const a=sin(clock*.84+p.phase);
-        const rx=p.u*(352-220*v)*w;
-        const ry=floor-12+v*v*344+4*a;
-        const b=(1-v)*glow*(.6+.4*a)*(1-abs(p.u));
-        quad(p.ink===3?tex.frost:tex.ember,rx,ry,21+95*p.d,2+9*p.d,b*.84);
-      }
-    }
-    // Rows of waves recede toward the horizon, fading behind the tree.
-    for(let row=0;row<this.rows;row+=step) {
-      const t=row/this.rows;
-      const r=palette[row%5===0 ? 1 : row%2 ? 3 : 4];
-      const density=.045+.26*(1-t)**2;
-      const phi=clock*.19-t*3;
-      for(let j=0;j<this.columns;j++) {
-        const u=2*(j+.35*(row%2))/this.columns-1;
-        const x=u*hw;
-        const side=clamp(abs(x)/560);
-        const height=(1-.69*t)*side;
-        const wave=58*sin(6*u+phi)+34*cos(9*u-phi*.67)+16*sin(17*u-t*2+clock*.2);
-        const y=863+220*t**1.56+wave*height;
-        const a=side*density*(.59+.41*sin(8*u+t*2+clock*.27));
-        data[n++]=x;data[n++]=y;data[n++]=1.85+1.36*t;
-        data[n++]=r[0]*a;data[n++]=r[1]*a;data[n++]=r[2]*a;
-      }
-    }
-    for(const p of this.rings) {
-      const t=p.a+clock*.087;
-      const x=w*sin(t)*p.r;
-      const y=floor+.11*p.r*cos(t)+(p.h-.5)*9+2*sin(6*t+clock);
-      const alpha=(.56+.44*sin(clock*1.9+p.p))*glow;
-      const rgb=palette[p.h>.7?2:1];
-      data[n++]=x;data[n++]=y;data[n++]=1.27+2.8*p.h;
-      data[n++]=rgb[0]*alpha;data[n++]=rgb[1]*alpha;data[n++]=rgb[2]*alpha;
-    }
-    return n;
   }
 }

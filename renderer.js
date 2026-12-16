@@ -85,7 +85,7 @@ function webglRenderer(canvas, gl, textures) {
     const k=i*4;
     indices.set([k,k+1,k+2,k,k+2,k+3],i*6);
   }
-  let viewport, count=0, light=false, transform, scale;
+  let solidPass, viewport, count=0, light=false, transform, scale;
   let sprites, spriteBuffer, particles, particleBuffer;
   function link(vertex,fragment,names) {
     const program=gl.createProgram();
@@ -115,21 +115,31 @@ function webglRenderer(canvas, gl, textures) {
       uniform vec4 transform;
       uniform float scale;
       varying vec3 radiance;
+      varying float coverage;
       void main(){
         gl_Position=vec4(position*transform.xy+transform.zw,0.,1.);
         float d=diameter*scale;
         gl_PointSize=max(1.65,d);
-        radiance=tint*min(1.,d/1.65);
+        coverage=min(1.,d/1.65);
+        radiance=tint*coverage;
       }`, `
       precision mediump float;
       varying vec3 radiance;
+      varying float coverage;
+      uniform bool solid;
       void main(){
         vec2 p=gl_PointCoord*2.-1.;
         float r=dot(p,p);
         float edge=1.-smoothstep(.02,1.,r);
+        if(solid){
+          float a=.89*(1.-smoothstep(.44,1.,r));
+          gl_FragColor=vec4(radiance*a,a*coverage);
+          return;
+        }
         vec3 rgb=radiance*edge;
         gl_FragColor=vec4(rgb,max(max(rgb.r,rgb.g),rgb.b));
       }`, ['position','diameter','tint']);
+    solidPass=gl.getUniformLocation(particles,'solid');
     transform=gl.getUniformLocation(particles,'transform');
     scale=gl.getUniformLocation(particles,'scale');
     particleBuffer=gl.createBuffer();
@@ -187,12 +197,13 @@ function webglRenderer(canvas, gl, textures) {
   let unit=1;
   return {
     quad, flush,
-    points(data,length) {
+    points(data,length,solid=false) {
       if (!length) return;
       flush();
       gl.useProgram(particles);
       gl.uniform4fv(transform,projection);
       gl.uniform1f(scale,unit);
+      gl.uniform1i(solidPass,solid?1:0);
       gl.bindBuffer(gl.ARRAY_BUFFER,particleBuffer);
       gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,length),gl.STREAM_DRAW);
       gl.vertexAttribPointer(0,2,gl.FLOAT,false,24,0);
@@ -231,7 +242,7 @@ function canvasRenderer(canvas) {
   let frame;
   return {
     fallback:true,
-    points(data,length) {
+    points(data,length,solid=false) {
       // Accumulate thousands of soft point sprites in one pixel buffer, then
       // composite once instead of issuing one paint operation per particle.
       const scale=Math.min(1,Math.sqrt(1500000/(canvas.width*canvas.height)));
@@ -257,11 +268,26 @@ function canvasRenderer(canvas) {
             if(f<=0) continue;
             const value=strength*f*f*(3-2*f);
             const j=(v*width+u)*4;
+            if (solid) {
+              const a=Math.min(1,f*1.8)*strength/255;
+              if(a<.12) continue;
+              for(let q=0;q<3;q++) pixels[j+q]+=(255*data[i+3+q]-pixels[j+q])*a;
+              pixels[j+3]=Math.max(pixels[j+3],a*234);
+              continue;
+            }
             pixels[j]+=value*data[i+3];
             pixels[j+1]+=value*data[i+4];
             pixels[j+2]+=value*data[i+5];
-            pixels[j+3]=255;
+            pixels[j+3]=Math.max(pixels[j],pixels[j+1],pixels[j+2]);
           }
+        }
+      }
+      if(!solid){
+        // ImageData uses straight alpha, whereas the WebGL points are premultiplied.
+        for(let j=0;j<pixels.length;j+=4){
+          if(!pixels[j+3])continue;
+          const f=255/pixels[j+3];
+          pixels[j]*=f; pixels[j+1]*=f; pixels[j+2]*=f;
         }
       }
       dust.putImageData(frame,0,0);
