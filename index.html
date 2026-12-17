@@ -10,6 +10,12 @@
   <meta property="og:description" content="送你一棵由星光组成的圣诞树。">
   <meta property="og:image" content="https://apple-one.github.io/christmas/assets/ice-card.jpg">
   <link rel="icon" href="assets/star.svg" type="image/svg+xml">
+  <link rel="preload" as="fetch" href="assets/song/index.m3u8" crossorigin>
+  <link rel="preload" as="fetch" href="assets/song/init.mp4" crossorigin>
+  <link rel="preload" as="fetch" href="assets/song/part00.m4s" crossorigin fetchpriority="high">
+  <link rel="modulepreload" href="stream.js?v=7">
+  <link rel="modulepreload" href="music.js?v=7">
+  <link rel="modulepreload" href="ui.js?v=7">
   <link rel="preload" href="assets/christmas.lrc" as="fetch" crossorigin>
   <link rel="preload" href="assets/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/aurora.webp" as="image" fetchpriority="high">
@@ -19,10 +25,8 @@
   <link rel="modulepreload" href="renderer.js?v=4">
   <link rel="modulepreload" href="fireworks.js?v=6">
   <link rel="modulepreload" href="night.js?v=6">
-  <link rel="modulepreload" href="stream.js?v=4">
-  <link rel="modulepreload" href="music.js?v=5">
   <link rel="modulepreload" href="card.js">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=7">
   <link rel="stylesheet" href="music.css?v=4">
 </head>
 <body>
@@ -36,7 +40,6 @@
     <header id="introTitle"><i aria-hidden="true">✦</i><h1>圣诞结</h1><p>陈奕迅</p></header>
     <div id="heading"><span aria-hidden="true">✦</span>圣诞结<small>陈奕迅</small></div>
     <button id="skip" type="button">跳过开场</button>
-    <button id="enable" hidden><svg viewBox="0 0 24 24"><path d="M8 18V6l12-3v12M8 10l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>开启音乐</button>
     <div class="settings" aria-label="场景设置" role="group">
       <button id="replay" class="round" aria-label="从头重播音乐和开场" title="从头重播音乐和开场"><svg viewBox="0 0 24 24"><path d="M4 9a8.5 8.5 0 1 1 1 8M4 3v6h6"/><path fill="currentColor" stroke="none" d="M10 8v8l6-4z"/></svg></button>
       <button id="words" class="round" aria-label="隐藏歌词" title="隐藏歌词" aria-controls="lyrics" aria-pressed="true">词</button>
@@ -48,7 +51,7 @@
       </button>
     </div>
     <section id="player" aria-label="音乐播放器">
-      <audio id="track" preload="none" loop src="assets/knot.mp3"></audio>
+      <audio id="track" autoplay loop preload="auto" data-src="assets/knot.mp3"></audio>
       <button id="sound" class="round" aria-label="播放《圣诞结》" title="播放《圣诞结》" aria-pressed="false">
         <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.8a1 1 0 0 1 1.52-.86l12 7.2a1 1 0 0 1 0 1.72l-12 7.2a1 1 0 0 1-1.52-.86Z"/></svg>
         <svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4" width="4.5" height="16" rx="1.5"/><rect x="14" y="4" width="4.5" height="16" rx="1.5"/></svg>
@@ -108,6 +111,7 @@
       <button class="pill primary" id="unbox">收下祝福</button>
     </article>
   </dialog>
-  <script type="module" src="./main.js?v=6"></script>
+  <script type="module" async src="./ui.js?v=7"></script>
+  <script type="module" src="./main.js?v=7"></script>
 </body>
 </html>

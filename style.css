@@ -215,17 +215,16 @@ article p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 2; }
 .from { text-align: right; }
 .message { font-size: 19px; margin: 18px 0; }
 
-#skip,#enable {
+#skip {
+  right:var(--gutter);top:var(--top);opacity:.77;
   position:absolute;height:44px;
   font-size:13px;
   color:#e3efff;
   letter-spacing:.12em;
   text-shadow:0 1px 7px #041328;
 }
-#skip {right:var(--gutter);top:var(--top); opacity:.77}
-#enable {bottom:calc(var(--base) + 4.3vh);left:50%;translate:-50%;gap:9px}
-#skip:hover,#enable:hover {opacity:1;color:#ffe9bd}
-main:not(.opening) :is(#skip,#enable) {display:none}
+#skip:hover {opacity:1;color:#ffe9bd}
+main:not(.opening) #skip {display:none}
 main :is(#introTitle,#lyrics,#player,#heading,.settings,.actions) {transition: opacity .52s ease,visibility .52s}
 main:is(.opening,.dispersed) :is(#introTitle,#lyrics),
 main.opening :is(#player,#heading,.settings,.actions),

@@ -25,7 +25,7 @@ async function request(path,signal) {
 }
 
 export function attachStream(track) {
-  const fallback=track.getAttribute('src');
+  const fallback=track.dataset.src;
   // Keep only the most recent destination while the media element has no
   // metadata. In particular, a failed load or source swap must not reset it.
   let pending=null, wantsPlay=false;
@@ -61,6 +61,8 @@ export function attachStream(track) {
     if (track.canPlayType(hls)) {
       track.addEventListener('error',()=>replace(fallback),{once:true});
       track.src=playlist;
+    } else {
+      track.src=fallback;
     }
     return controls;
   }
@@ -137,9 +139,9 @@ export function attachStream(track) {
       buffer=source.addSourceBuffer(type);
       source.duration=duration;
       buffer.addEventListener('error',recover,options);
-      buffer.addEventListener('updateend',()=>{
-        if (!track.paused || track.seeking) pump();
-      },options);
+      // Prime the first segment even when autoplay needs a gesture. While
+      // paused, pump() stops as soon as the current position is buffered.
+      buffer.addEventListener('updateend',pump,options);
       buffer.appendBuffer(init);
     } catch { recover(); }
   },{once:true});

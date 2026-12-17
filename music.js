@@ -1,4 +1,4 @@
-import { attachStream } from './stream.js?v=4';
+import { attachStream } from './stream.js?v=7';
 
 const vocalStart=38.53;
 const $ = id => document.getElementById(id);
@@ -56,13 +56,10 @@ function lyrics(text) {
 export function setupMusic(notify) {
   const track=$('track'), sound=$('sound'), seek=$('seek'), elapsed=$('elapsed');
   const player=$('player'), timeline=seek.closest('.timeline'), words=$('words');
-  let display=()=>{}, last=-1, startOnTap=true;
+  let display=()=>{}, last=-1;
+  const startup=new AbortController();
   const main=document.querySelector('main'), mute=$('mute');
   const stream=attachStream(track);
-  // Wait for source selection so the MP3 fallback is not fetched twice.
-  track.preload='auto';
-  track.autoplay=true;
-  track.muted=false;
   let pointer=null, preview=null, waitTimer;
 
   function paint() {
@@ -90,10 +87,6 @@ export function setupMusic(notify) {
     sound.setAttribute('aria-pressed',String(on));
     sound.title=on?'暂停《圣诞结》':'播放《圣诞结》';
     sound.setAttribute('aria-label',sound.title);
-    if (on) {
-      startOnTap=false;
-      track.autoplay=false;
-    }
     const waiting=on && (track.seeking || track.readyState<3);
     player.classList.toggle('audible',on && !waiting);
     if (!waiting) {
@@ -134,7 +127,8 @@ export function setupMusic(notify) {
   sound.onclick=()=>{
     if (track.paused || track.error) play();
     else {
-      startOnTap=false;
+      startup.abort();
+      track.autoplay=false;
       track.pause();
     }
   };
@@ -180,15 +174,23 @@ export function setupMusic(notify) {
     words.title=panel.hidden?'显示歌词':'隐藏歌词';
     words.setAttribute('aria-label',words.title);
   };
-  // Some browsers require a gesture for audio. Leave the controls that
-  // already handle playback alone and never undo an explicit pause.
+  // An autoplay denial should never require a separate "enable" step.
+  // Use the first normal interaction, and retire every retry on success.
+  const options={capture:true,signal:startup.signal};
+  track.addEventListener('playing',()=>startup.abort(),options);
   function unlock(e) {
-    if (!startOnTap || !track.paused || !e.isTrusted) return;
-    if (e.target.closest('#sound,#mute,#seek,#enable,#replay')) return;
-    play();
+    if (!e.isTrusted || !track.paused || e.target.closest?.('#sound,#mute,#seek,#replay')) return;
+    if (e.type==='pointerdown' && e.pointerType!=='mouse') return;
+    if (e.type==='keydown' && (e.repeat || e.metaKey || e.altKey || e.ctrlKey)) return;
+    play(true);
   }
-  document.addEventListener('click',unlock,true);
-  document.addEventListener('pointerup',unlock,true);
+  for (const event of ['pointerdown','pointerup','touchend','click','keydown']) {
+    document.addEventListener(event,unlock,options);
+  }
+  // A background tab can become eligible when it first comes to the front.
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && track.paused) play(true);
+  },options);
   paint.play=()=>play();
   paint.restart=()=>jump(0);
   paint();

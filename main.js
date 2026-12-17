@@ -2,7 +2,7 @@ import { Tree, themes } from './tree.js?v=4';
 import { Sky } from './sky.js?v=4';
 import { renderer } from './renderer.js?v=4';
 import { Night } from './night.js?v=6';
-import { setupMusic } from './music.js?v=5';
+import { notify, updateMusic } from './ui.js?v=7';
 import { setupCard } from './card.js';
 
 const $ = id=>document.getElementById(id);
@@ -20,14 +20,6 @@ const prefersCalm=matchMedia('(prefers-reduced-motion: reduce)');
 const track=$('track');
 const main=document.querySelector('main');
 let pixel=1, time=0, last=0, grabbed=null, lastTrail=0;
-let noticeTimer;
-function notify(message) {
-  const el=$('notice');
-  el.textContent=message;
-  el.classList.add('visible');
-  clearTimeout(noticeTimer);
-  noticeTimer=setTimeout(()=>el.classList.remove('visible'),2200);
-}
 
 function toggle(btn,on,title) {
   btn.setAttribute('aria-pressed',String(on));
@@ -183,14 +175,12 @@ window.addEventListener('resize',resize);
 
 const observer=new ResizeObserver(resize);
 observer.observe(main);
-const updateMusic=setupMusic(notify);
 let intro=0,opening=true,starting=null,audioSync=false,forceMotion=false;
 let lastPlaying=false;
 function skipIntro(){
   intro=6;
   opening=false;
   main.classList.remove('opening');
-  $('enable').hidden=true;
 }
 function replay(){
   tree.reset();
@@ -202,13 +192,11 @@ function replay(){
   audioSync=false;
   starting=null;
   main.classList.add('opening');
-  $('enable').hidden=true;
   forceMotion=true;
   updateMusic.restart();
 }
 $('skip').onclick=skipIntro;
 $('replay').onclick=replay;
-$('enable').onclick=()=>{track.muted=false;replay()};
 prefersCalm.addEventListener('change',e=>{if(e.matches)skipIntro()});
 document.addEventListener('visibilitychange',()=>{last=0});
 track.addEventListener('playing',()=>{
@@ -224,17 +212,17 @@ function openingTime(now){
   if(intro>=6)return 6;
   if((prefersCalm.matches&&!forceMotion) || $('letter').open){skipIntro();return 6}
   if(starting===null)starting=now;
-  if(intro<.7&&!track.paused&&track.readyState>=2&&track.currentTime>0)audioSync=true;
+  // A very slow graphics download should not skip the whole opening.
+  if(intro<.7 && !track.paused && track.readyState>=2 && track.currentTime>0 && track.currentTime<1.2)audioSync=true;
   if(audioSync&&!track.paused)intro=Math.max(intro,track.currentTime);
   else {
-    const wait=track.paused?.12:.95;
+    const wait=track.paused || track.readyState>=2 ? .12 : .95;
     intro=Math.max(intro,(now-starting)/1000-wait);
   }
   if(intro>=4.46&&opening){
     opening=false;
     main.classList.remove('opening');
   }
-  $('enable').hidden=!opening||!track.paused||intro<.15;
   return intro;
 }
 function animate(now) {
