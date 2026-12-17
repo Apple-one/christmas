@@ -1,4 +1,4 @@
-import { setupMusic } from './music.js?v=8';
+import { setupMusic } from './music.js?v=9';
 
 let noticeTimer;
 export function notify(message) {

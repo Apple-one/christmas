@@ -27,7 +27,11 @@ python -c "from starlette.staticfiles import StaticFiles; import uvicorn; uvicor
 
 星云、树身、倒影和烟花均由代码实时绘制。浏览器支持 WebGL 时使用点精灵绘制粒子，缺少 WebGL 或图形上下文中断时切换到 Canvas 2D。音频和 LRC 歌词随网页托管。开场的粒子和树上的光点共用一套枝条坐标，流星落水和树顶亮星按音轨时间触发。
 
-支持 MediaSource 的浏览器收到约 2 秒 AAC 前奏和启动脚本即可播放。紧接着的约 2 秒也随网页传输，减少网络波动造成的停顿。第 4 秒起的片段在后台加载。前 8 秒分成四小段，其余部分每段约 8 秒。跳转时优先加载目标位置。原生 HLS 播放器使用同样的短分段，无法分段播放时会尝试完整 MP3。
+支持 MediaSource 或 ManagedMediaSource 的浏览器可以用网页内的两段 AAC 前奏起播，每段约 2 秒。播放时最多并行加载两个后续片段，目标是提前缓存约 48 秒。浏览器可以根据设备状态调整缓冲量。跳转时取消无关请求，优先加载目标位置。支持 ManagedMediaSource 的设备还可以使用 HLS 投放到 AirPlay。
+
+音频分段默认从 GitHub Pages 加载。遇到慢请求时也向同一仓库的 `raw.githubusercontent.com` 地址请求，优先使用先返回的片段。备用地址固定到当前音频所在的提交。以后更换录音或切分方式时，先发布音频文件，再更新 `stream.js` 中的 `raw` 地址并重新生成首页。
+
+不支持分段接口的浏览器直接播放 MP3。分段播放连续卡住约 3 秒时，也会从原进度切换到 MP3。MP3 加载缓慢时先检查备用文件能否按范围读取，确认可用才切换。若仍未恢复，播放按钮可以手动重试。手动暂停后不会因超时恢复播放。
 
 网页已经包含启动脚本、分段时间表和前两段音频。修改 `stream.js` 或 `assets/song/fast.m3u8` 后，运行 `python tools/embed_intro.py` 更新 `index.html`。运行 `python tools/embed_intro.py --check` 可以检查内嵌内容是否同步。若要用 FFmpeg 从原来的 `part00.m4s` 重新切分前奏，运行 `python tools/embed_intro.py --split`，音频会直接复制，保留原有编码。
 

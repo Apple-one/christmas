@@ -7,22 +7,40 @@ const directory='assets/song/';
 const playlist=directory+'fast.m3u8';
 const hls='application/vnd.apple.mpegurl';
 
-async function request(path,signal) {
-  for (let attempt=0;attempt<2;attempt++) {
-    const controller=new AbortController();
-    const cancel=()=>controller.abort();
-    const timer=setTimeout(cancel,9000);
-    signal.addEventListener('abort',cancel);
-    try {
-      const result=await fetch(directory+path,{signal:controller.signal});
-      if (!result.ok) throw Error('Audio unavailable');
-      return await result.arrayBuffer();
-    } catch (err) {
-      if (signal.aborted || attempt) throw err;
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener('abort',cancel);
-    }
+// The same recording at a fixed revision of this public repository. A separate
+// host lets a slow Pages request keep running while another route is tried.
+const raw='https://raw.githubusercontent.com/Apple-one/christmas/901570fb38cd5502255d848857a5d0230185fe21/';
+let preferred='';
+
+async function request(path,signal,urgent) {
+  const controller=new AbortController();
+  const first=preferred, second=first ? '' : raw;
+  let release;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  const race=setTimeout(release,urgent ? 1800 : 4500);
+  const abort=()=>{controller.abort();release();};
+  const deadline=setTimeout(abort,urgent ? 9000 : 15000);
+  signal.addEventListener('abort',abort);
+  async function load(base) {
+    if (controller.signal.aborted) throw Error("Cancelled");
+    const result=await fetch(base+directory+path,{signal:controller.signal});
+    if (!result.ok) throw Error('Audio unavailable');
+    const bytes=await result.arrayBuffer();
+    if (!bytes.byteLength) throw Error('Empty segment');
+    return {bytes,base};
+  }
+  try {
+    const winner=await Promise.any([
+      load(first).catch(err=>{release();throw err;}),
+      delayed.then(()=>load(second))
+    ]);
+    preferred=winner.base;
+    return winner.bytes;
+  } finally {
+    clearTimeout(deadline);
+    clearTimeout(race);
+    signal.removeEventListener('abort',abort);
+    abort();
   }
 }
 
@@ -42,7 +60,7 @@ function attachStream(track) {
   function applyPending() {
     if (pending===null || !track.readyState) return;
     const t=target(pending);
-    track.currentTime=t;
+    if (Math.abs(track.currentTime-t)>.001) track.currentTime=t;
     pending=null;
   }
   function seek(t) {
@@ -53,86 +71,178 @@ function attachStream(track) {
   track.addEventListener('loadedmetadata',applyPending);
   track.addEventListener('play',()=>{wantsPlay=true;});
   track.addEventListener('pause',()=>{if (!track.error) wantsPlay=false;});
-  function replace(url) {
+  // Do not leave an accepted play() at 0:00 waiting indefinitely for a native
+  // playlist. Try progressive MP3, then change hosts only after a range of
+  // the second copy has actually arrived. Never cancel a working first load
+  // because a timer elapsed while the tab was hidden or the user paused.
+  let mode='stream', timer, probe;
+  let detach=()=>{};
+  const controls={time,seek,slow:false,retry(){
+    switchTo('mp3');
+  }};
+  function setSlow(value) {
+    if (controls.slow===value) return;
+    controls.slow=value;
+    track.dispatchEvent(new Event('bufferstatus'));
+  }
+  function clearWatch() {
+    clearTimeout(timer);
+    timer=null;
+    probe?.abort();
+    probe=null;
+    setSlow(false);
+  }
+  function switchTo(next) {
     const resume=!track.paused || (track.error && wantsPlay);
-    pending=time();
-    track.src=url;
+    pending=time() || null;
+    clearWatch();
+    detach();
+    // Native MP3 backends can stay paused after loop's automatic seek to 0.
+    // Restart on ended instead, leaving explicit pauses alone.
+    track.loop=false;
+    mode=next;
+    track.src=(mode==='backup' ? raw : '')+fallback;
+    track.replaceChildren();
     if (resume) track.play().catch(()=>{});
   }
-  const controls={time,seek,retry(){
-    pending=time();
-    track.load();
-  }};
-  if (!window.MediaSource?.isTypeSupported(type)) {
-    if (track.canPlayType(hls)) {
-      track.addEventListener('error',()=>replace(fallback),{once:true});
-      track.src=playlist;
-    } else {
-      track.src=fallback;
-    }
+  track.addEventListener('ended',()=>{
+    if (mode==='stream' || !track.ended) return;
+    track.addEventListener('seeked',()=>{
+      if (track.paused && track.currentTime<.2) track.play().catch(()=>{});
+    },{once:true});
+    seek(0);
+  });
+  function waiting() {
+    return !document.hidden && !track.paused && !track.ended && !track.error &&
+      (track.seeking || track.readyState<3);
+  }
+  async function checkBackup() {
+    const job=probe=new AbortController();
+    try {
+      const result=await fetch(raw+fallback,{
+        headers:{Range:'bytes=0-16383'},signal:job.signal
+      });
+      if (result.status===206 && (await result.arrayBuffer()).byteLength &&
+          job===probe && waiting()) switchTo('backup');
+    } catch { /* Keep the original download running if this host is blocked. */ }
+  }
+  function watch() {
+    if (!waiting()) return clearWatch();
+    if (timer || controls.slow) return;
+    timer=setTimeout(()=>{
+      if (!waiting()) return clearWatch();
+      if (mode==='stream') return switchTo('mp3');
+      if (mode==='mp3') checkBackup();
+      timer=setTimeout(()=>{
+        if (waiting()) setSlow(true);
+        else clearWatch();
+      },6000);
+    },3000);
+  }
+  for (const event of ['play','pause','playing','canplay','waiting','seeking','seeked','stalled','ended']) {
+    track.addEventListener(event,watch);
+  }
+  document.addEventListener('visibilitychange',watch);
+  track.addEventListener('error',()=>{
+    clearWatch();
+    if (mode==='stream') switchTo('mp3');
+    else if (mode==='mp3') switchTo('backup');
+  });
+
+  // iPhone may offer ManagedMediaSource without exposing MediaSource.
+  // Without either, a single progressive MP3 needs no HLS manifest or init.
+  const Source=window.MediaSource?.isTypeSupported?.(type) ? window.MediaSource :
+    window.ManagedMediaSource?.isTypeSupported?.(type) ? window.ManagedMediaSource : null;
+  let source, objectURL;
+  if (Source) {
+    try {
+      source=new Source();
+      objectURL=URL.createObjectURL(source);
+    } catch { /* A WebView can expose the interface but disallow its use. */ }
+  }
+  if (!objectURL) {
+    switchTo('mp3');
     return controls;
   }
-
-  const source=new MediaSource();
-  const objectURL=URL.createObjectURL(source);
   const session=new AbortController();
   const options={signal:session.signal};
-  let buffer, loading, intro, continuation;
+  let buffer, intro, continuation;
   const parts=[];
   let duration=0;
 
-  function recover() {
+  detach=()=>{
     if (session.signal.aborted) return;
     wake=()=>{};
     session.abort();
-    loading?.controller.abort();
+    for (const part of jobs.keys()) drop(part);
     URL.revokeObjectURL(objectURL);
-    replace(fallback);
+  };
+  function recover() {
+    if (!session.signal.aborted) switchTo('mp3');
   }
 
-  // Only one append can be in flight. On a jump, stop fetching obsolete
-  // audio and request the destination before looking ahead again.
-  async function pump() {
+  // Fetch up to two missing segments at a time. They can complete in either
+  // order, but SourceBuffer must be fed sequentially. A seek drops old jobs.
+  const jobs=new Map();
+  function drop(part) {
+    const job=jobs.get(part);
+    clearTimeout(job.retry);
+    job.controller.abort();
+    jobs.delete(part);
+  }
+  async function preload(part,job) {
+    try {
+      job.bytes=await request(part.path,job.controller.signal,part.start-time()<8);
+    } catch {
+      if (job.controller.signal.aborted) return;
+      // Don't discard playable audio because a later download failed.
+      if (part.start-time()>3) {
+        job.retry=setTimeout(()=>preload(part,job),2500);
+      } else recover();
+      return;
+    }
+    if (!job.controller.signal.aborted) pump();
+  }
+  function pump() {
     if (!buffer || buffer.updating || session.signal.aborted) return;
     const t=target(time());
-    // Playlist timestamps round to microseconds. Include both sides when
-    // seeking at a segment boundary, even when paused, to fill the decoder.
+    // Include both sides of a seek at a rounded segment boundary.
     const index=parts.findIndex(p=>p.end+.001>t);
     if (index<0) return;
-    // At the opening, use the preloaded network segment after both inline ones.
-    const ahead=track.paused && index>0 ? (parts[index].end-t<.5 ? 2 : 1) : 3;
-    // The browser may evict old data. Check actual buffered intervals instead
-    // of trusting a flag left over from a previous visit to this passage.
+    const until=track.paused ? (index ? t+.5 : 4.1) : t+48;
     const ranges=buffer.buffered;
-    const next=parts.slice(index,index+ahead).find(part=>{
-      const at=part===parts[index]?Math.min(t,part.end-.001):part.mid;
-      for(let i=0;i<ranges.length;i++) {
-        if (ranges.start(i)<=at+.0001 && at<ranges.end(i)) return false;
+    const needed=[];
+    for (let i=index;i<parts.length && parts[i].start<until;i++) {
+      const part=parts[i];
+      const at=i===index ? Math.min(t,part.end-.001) : part.mid;
+      let present=false;
+      for (let j=0;j<ranges.length;j++) {
+        if (ranges.start(j)<=at+.0001 && at<ranges.end(j)) {present=true;break;}
       }
-      return true;
-    });
-    if (!next && index>=parts.length-2 && ranges.length &&
-        ranges.end(ranges.length-1)>=duration-.05 && source.readyState==='open') {
-      source.endOfStream();
+      if (!present) needed.push(part);
+      if (needed.length===2) break;
     }
-    if (loading && loading.part!==next) {
-      loading.controller.abort();
-      loading=null;
+    for (const part of jobs.keys()) if (!needed.includes(part)) drop(part);
+    const next=needed[0];
+    if (!next) {
+      if (index>=parts.length-2 && ranges.length &&
+          ranges.end(ranges.length-1)>=duration-.05 && source.readyState==='open') {
+        source.endOfStream();
+      }
+      return;
     }
-    if (loading || !next) return;
-    // On a streaming HTML response the player can already be audible while
-    // the second fragment is still arriving. Its parser callback wakes us.
-    if (next===parts[1] && !continuation) return;
-    const job=loading={part:next,controller:new AbortController()};
-    try {
-      const local=next===parts[0] ? intro : next===parts[1] ? continuation : null;
-      const bytes=local || await request(next.path,job.controller.signal);
-      if (job!==loading || session.signal.aborted) return;
-      loading=null;
-      buffer.appendBuffer(bytes);
-    } catch {
-      if (!job.controller.signal.aborted) recover();
+    if (source.streaming===false && track.readyState>=3 && !track.seeking) return;
+    for (const part of needed) {
+      if (part===parts[0] || part===parts[1] || jobs.has(part)) continue;
+      const job={controller:new AbortController()};
+      jobs.set(part,job);
+      preload(part,job);
     }
+    // The parser wakes us when the second inline fragment has arrived.
+    const bytes=next===parts[0] ? intro : next===parts[1] ? continuation : jobs.get(next)?.bytes;
+    if (!bytes) return;
+    jobs.delete(next);
+    try { buffer.appendBuffer(bytes); } catch { recover(); }
   }
 
   source.addEventListener('sourceopen',()=>{
@@ -142,7 +252,7 @@ function attachStream(track) {
       intro=inlineAudio('intro-aac');
       for (const [,seconds,path] of text.matchAll(/#EXTINF:([\d.]+),\s*((?:intro|part)\d+\.m4s)/g)) {
         duration+=Number(seconds);
-        parts.push({end:duration,mid:duration-Number(seconds)/2,path});
+        parts.push({start:duration-Number(seconds),end:duration,mid:duration-Number(seconds)/2,path});
       }
       if (!parts.length) throw Error('Missing segments');
       buffer=source.addSourceBuffer(type);
@@ -154,7 +264,6 @@ function attachStream(track) {
       buffer.appendBuffer(intro);
     } catch { recover(); }
   },{once:true});
-  track.addEventListener('error',recover,options);
   for (const event of ['play','seeking','waiting','timeupdate']) {
     track.addEventListener(event,pump,options);
   }
@@ -163,7 +272,23 @@ function attachStream(track) {
     continuation=inlineAudio('intro-next');
     pump();
   };
-  track.src=objectURL;
+  if (Source===window.ManagedMediaSource) {
+    // WebKit requires either an AirPlay source or disabled remote playback.
+    source.addEventListener('startstreaming',pump,options);
+    if (track.canPlayType(hls)) {
+      const local=document.createElement('source'), remote=document.createElement('source');
+      local.type='audio/mp4';
+      local.src=objectURL;
+      remote.type=hls;
+      remote.src=playlist;
+      track.append(local,remote);
+    } else {
+      track.disableRemotePlayback=true;
+      track.src=objectURL;
+    }
+  } else {
+    track.src=objectURL;
+  }
   return controls;
 }
 

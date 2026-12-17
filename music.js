@@ -80,7 +80,7 @@ export function setupMusic(notify) {
     .catch(()=>notify('歌词未载入，音乐仍可播放'));
 
   function playback() {
-    const on=!track.paused && !track.error;
+    const on=!track.paused && !track.error && !stream.slow;
     sound.setAttribute('aria-pressed',String(on));
     sound.title=on?'暂停《圣诞结》':'播放《圣诞结》';
     sound.setAttribute('aria-label',sound.title);
@@ -90,7 +90,7 @@ export function setupMusic(notify) {
       clearTimeout(waitTimer);
       waitTimer=null;
       sound.removeAttribute('aria-busy');
-      $('loading').textContent='';
+      $('loading').textContent=stream.slow || track.error ? '轻点播放重试' : '';
     } else if (!waitTimer) {
       waitTimer=setTimeout(()=>{
         sound.setAttribute('aria-busy','true');
@@ -100,7 +100,7 @@ export function setupMusic(notify) {
   }
   async function play() {
     try {
-      if (track.error) stream.retry();
+      if (track.error || stream.slow) stream.retry();
       await track.play();
       return true;
     } catch(error) {
@@ -118,12 +118,12 @@ export function setupMusic(notify) {
     paint();
   }
   track.addEventListener('durationchange',updateDuration);
-  for (const event of ['play','pause','playing','waiting','seeking','seeked','canplay','error']) {
+  for (const event of ['play','pause','playing','waiting','seeking','seeked','canplay','error','bufferstatus']) {
     track.addEventListener(event,playback);
   }
   for (const event of ['seeked','timeupdate','loadedmetadata']) track.addEventListener(event,paint);
   sound.onclick=()=>{
-    if (track.paused || track.error) play();
+    if (track.paused || track.error || stream.slow) play();
     else {
       track.autoplay=false;
       track.pause();
@@ -143,7 +143,7 @@ export function setupMusic(notify) {
   function jump(target) {
     pointer=null;
     preview=null;
-    if (track.error) stream.retry();
+    if (track.error || stream.slow) stream.retry();
     stream.seek(target);
     last=-1;
     paint();
