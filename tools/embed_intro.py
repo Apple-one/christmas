@@ -46,10 +46,12 @@ def embed(check):
     old, after = section.split(END)
     listing = (SONG / "fast.m3u8").read_text(encoding="utf-8")
     entries = re.findall(PATTERN, listing)
-    if not entries or not all((SONG / name).is_file() for _, name in entries):
+    if len(entries) < 3 or not all((SONG / name).is_file() for _, name in entries):
         raise ValueError("Missing audio segment")
     first = (SONG / "init.mp4").read_bytes() + (SONG / entries[0][1]).read_bytes()
     audio = textwrap.fill(base64.b64encode(first).decode("ascii"), 120)
+    second = (SONG / entries[1][1]).read_bytes()
+    continuation = textwrap.fill(base64.b64encode(second).decode("ascii"), 120)
     player = (ROOT / "stream.js").read_text(encoding="utf-8").strip()
     if "</script" in player.lower():
         raise ValueError("Invalid inline script")
@@ -63,12 +65,18 @@ def embed(check):
   <script>
 {player}
   </script>
+  <script type="application/octet-stream" id="intro-next">
+{continuation}
+  </script>
+  <script>document.getElementById('track').soundtrack.bufferContinuation?.();</script>
 """
+    if f'href="assets/song/{entries[2][1]}"' not in before:
+        raise ValueError("Preload the first non-embedded segment in the HTML head")
     if old != block:
         if check:
             raise SystemExit("Run python tools/embed_intro.py to refresh index.html")
         page.write_bytes((before + START + block + END + after).encode())
-    print(f"Embedded {entries[0][0]}s, {len(first)} bytes with init, {len(entries)} segments")
+    print(f"Embedded {entries[0][0]}s, {len(first)} bytes with init, {len(second)} bytes continuation, {len(entries)} segments")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ async function request(path,signal) {
   }
 }
 
+function inlineAudio(id) {
+  return Uint8Array.from(atob(document.getElementById(id).textContent),c=>c.charCodeAt(0));
+}
+
 function attachStream(track) {
   const fallback=track.dataset.src;
   // Keep only the most recent destination while the media element has no
@@ -73,7 +77,7 @@ function attachStream(track) {
   const objectURL=URL.createObjectURL(source);
   const session=new AbortController();
   const options={signal:session.signal};
-  let buffer, loading, intro;
+  let buffer, loading, intro, continuation;
   const parts=[];
   let duration=0;
 
@@ -95,8 +99,8 @@ function attachStream(track) {
     // seeking at a segment boundary, even when paused, to fill the decoder.
     const index=parts.findIndex(p=>p.end+.001>t);
     if (index<0) return;
-    // Keep the first continuation ready even if the browser blocks autoplay.
-    const ahead=track.paused ? (index===0 || parts[index].end-t<.5 ? 2 : 1) : 3;
+    // At the opening, use the preloaded network segment after both inline ones.
+    const ahead=track.paused && index>0 ? (parts[index].end-t<.5 ? 2 : 1) : 3;
     // The browser may evict old data. Check actual buffered intervals instead
     // of trusting a flag left over from a previous visit to this passage.
     const ranges=buffer.buffered;
@@ -116,9 +120,13 @@ function attachStream(track) {
       loading=null;
     }
     if (loading || !next) return;
+    // On a streaming HTML response the player can already be audible while
+    // the second fragment is still arriving. Its parser callback wakes us.
+    if (next===parts[1] && !continuation) return;
     const job=loading={part:next,controller:new AbortController()};
     try {
-      const bytes=next===parts[0] ? intro : await request(next.path,job.controller.signal);
+      const local=next===parts[0] ? intro : next===parts[1] ? continuation : null;
+      const bytes=local || await request(next.path,job.controller.signal);
       if (job!==loading || session.signal.aborted) return;
       loading=null;
       buffer.appendBuffer(bytes);
@@ -131,8 +139,7 @@ function attachStream(track) {
     URL.revokeObjectURL(objectURL);
     try {
       const text=document.getElementById('playlist').textContent;
-      const encoded=document.getElementById('intro-aac').textContent;
-      intro=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+      intro=inlineAudio('intro-aac');
       for (const [,seconds,path] of text.matchAll(/#EXTINF:([\d.]+),\s*((?:intro|part)\d+\.m4s)/g)) {
         duration+=Number(seconds);
         parts.push({end:duration,mid:duration-Number(seconds)/2,path});
@@ -152,6 +159,10 @@ function attachStream(track) {
     track.addEventListener(event,pump,options);
   }
   wake=pump;
+  controls.bufferContinuation=()=>{
+    continuation=inlineAudio('intro-next');
+    pump();
+  };
   track.src=objectURL;
   return controls;
 }
