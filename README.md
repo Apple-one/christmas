@@ -27,6 +27,8 @@ python -c "from starlette.staticfiles import StaticFiles; import uvicorn; uvicor
 
 星云、树身、倒影和烟花均由代码实时绘制。浏览器支持 WebGL 时使用点精灵绘制粒子，缺少 WebGL 或图形上下文中断时切换到 Canvas 2D。音频和 LRC 歌词随网页托管。开场的粒子和树上的光点共用一套枝条坐标，流星落水和树顶亮星按音轨时间触发。
 
-播放器按需加载约 8 秒一段的 AAC 音频。跳转时先取目标片段，再缓冲后面的部分。支持原生 HLS 的设备也可以直接读取同一份播放列表。浏览器无法分段播放时会尝试使用完整 MP3。
+支持 MediaSource 的浏览器直接播放网页内嵌的约 2 秒 AAC 前奏，同时加载后续片段。前 8 秒分成四小段，其余部分每段约 8 秒。跳转时优先加载目标位置。原生 HLS 播放器使用同样的短分段，无法分段播放时会尝试完整 MP3。
+
+网页已经包含启动脚本、分段时间表和第一段音频。修改 `stream.js` 或 `assets/song/fast.m3u8` 后，运行 `python tools/embed_intro.py` 更新 `index.html`。运行 `python tools/embed_intro.py --check` 可以检查内嵌内容是否同步。若要用 FFmpeg 从原来的 `part00.m4s` 重新切分前奏，运行 `python tools/embed_intro.py --split`，音频会直接复制，保留原有编码。
 
 《圣诞结》由陈奕迅演唱，何启弘作词，李峻一作曲，Terry Chang 编曲。歌曲和歌词版权归各自权利人所有。Manrope 字体依照 [SIL Open Font License 1.1](assets/manrope-LICENSE.txt) 分发。

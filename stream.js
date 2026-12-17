@@ -1,8 +1,10 @@
-// The same static, timestamped AAC segments feed the browser's native HLS
-// player and the MediaSource player. No byte-range support is required.
+// Embedded by tools/embed_intro.py. Start before styles, modules and the GPU.
+// A single media element owns both the inline frames and every later segment.
+(() => {
+'use strict';
 const type='audio/mp4; codecs="mp4a.40.2"';
 const directory='assets/song/';
-const playlist=directory+'index.m3u8';
+const playlist=directory+'fast.m3u8';
 const hls='application/vnd.apple.mpegurl';
 
 async function request(path,signal) {
@@ -24,7 +26,7 @@ async function request(path,signal) {
   }
 }
 
-export function attachStream(track) {
+function attachStream(track) {
   const fallback=track.dataset.src;
   // Keep only the most recent destination while the media element has no
   // metadata. In particular, a failed load or source swap must not reset it.
@@ -71,7 +73,7 @@ export function attachStream(track) {
   const objectURL=URL.createObjectURL(source);
   const session=new AbortController();
   const options={signal:session.signal};
-  let buffer, loading;
+  let buffer, loading, intro;
   const parts=[];
   let duration=0;
 
@@ -93,7 +95,8 @@ export function attachStream(track) {
     // seeking at a segment boundary, even when paused, to fill the decoder.
     const index=parts.findIndex(p=>p.end+.001>t);
     if (index<0) return;
-    const ahead=track.paused ? (parts[index].end-t<.5?2:1) : 3;
+    // Keep the first continuation ready even if the browser blocks autoplay.
+    const ahead=track.paused ? (index===0 || parts[index].end-t<.5 ? 2 : 1) : 3;
     // The browser may evict old data. Check actual buffered intervals instead
     // of trusting a flag left over from a previous visit to this passage.
     const ranges=buffer.buffered;
@@ -115,7 +118,7 @@ export function attachStream(track) {
     if (loading || !next) return;
     const job=loading={part:next,controller:new AbortController()};
     try {
-      const bytes=await request(next.path,job.controller.signal);
+      const bytes=next===parts[0] ? intro : await request(next.path,job.controller.signal);
       if (job!==loading || session.signal.aborted) return;
       loading=null;
       buffer.appendBuffer(bytes);
@@ -124,14 +127,13 @@ export function attachStream(track) {
     }
   }
 
-  source.addEventListener('sourceopen',async ()=>{
+  source.addEventListener('sourceopen',()=>{
     URL.revokeObjectURL(objectURL);
     try {
-      const [manifest,init]=await Promise.all([
-        request('index.m3u8',session.signal),request('init.mp4',session.signal)
-      ]);
-      const text=new TextDecoder().decode(manifest);
-      for (const [,seconds,path] of text.matchAll(/#EXTINF:([\d.]+),\s*(part\d+\.m4s)/g)) {
+      const text=document.getElementById('playlist').textContent;
+      const encoded=document.getElementById('intro-aac').textContent;
+      intro=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+      for (const [,seconds,path] of text.matchAll(/#EXTINF:([\d.]+),\s*((?:intro|part)\d+\.m4s)/g)) {
         duration+=Number(seconds);
         parts.push({end:duration,mid:duration-Number(seconds)/2,path});
       }
@@ -139,10 +141,10 @@ export function attachStream(track) {
       buffer=source.addSourceBuffer(type);
       source.duration=duration;
       buffer.addEventListener('error',recover,options);
-      // Prime the first segment even when autoplay needs a gesture. While
-      // paused, pump() stops as soon as the current position is buffered.
       buffer.addEventListener('updateend',pump,options);
-      buffer.appendBuffer(init);
+      // The init box and first fragment share a single append. Do not wait
+      // for any network activity before priming the decoder.
+      buffer.appendBuffer(intro);
     } catch { recover(); }
   },{once:true});
   track.addEventListener('error',recover,options);
@@ -153,3 +155,30 @@ export function attachStream(track) {
   track.src=objectURL;
   return controls;
 }
+
+const track=document.getElementById('track');
+track.soundtrack=attachStream(track);
+
+// Some browsers need an interaction. Listen even while the rest of the page
+// is loading. Stop every retry after the first success or a deliberate pause.
+const startup=new AbortController();
+const options={capture:true,signal:startup.signal};
+function start() {
+  if (track.paused && !track.error) track.play().catch(()=>{});
+}
+function unlock(e) {
+  if (!e.isTrusted || e.target.closest?.('#sound,#mute,#seek,#replay')) return;
+  if (e.type==='pointerdown' && e.pointerType!=='mouse') return;
+  if (e.type==='keydown' && (e.repeat || e.metaKey || e.altKey || e.ctrlKey)) return;
+  start();
+}
+track.addEventListener('playing',()=>startup.abort(),options);
+track.addEventListener('pause',()=>{if (!track.autoplay) startup.abort()},options);
+for (const event of ['pointerdown','pointerup','touchend','click','keydown']) {
+  document.addEventListener(event,unlock,options);
+}
+document.addEventListener('visibilitychange',()=>{
+  if (!document.hidden) start();
+},options);
+start();
+})();

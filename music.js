@@ -1,5 +1,3 @@
-import { attachStream } from './stream.js?v=7';
-
 const vocalStart=38.53;
 const $ = id => document.getElementById(id);
 const format = seconds => Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
@@ -57,9 +55,8 @@ export function setupMusic(notify) {
   const track=$('track'), sound=$('sound'), seek=$('seek'), elapsed=$('elapsed');
   const player=$('player'), timeline=seek.closest('.timeline'), words=$('words');
   let display=()=>{}, last=-1;
-  const startup=new AbortController();
   const main=document.querySelector('main'), mute=$('mute');
-  const stream=attachStream(track);
+  const stream=track.soundtrack;
   let pointer=null, preview=null, waitTimer;
 
   function paint() {
@@ -101,7 +98,7 @@ export function setupMusic(notify) {
       },350);
     }
   }
-  async function play(automatic=false) {
+  async function play() {
     try {
       if (track.error) stream.retry();
       await track.play();
@@ -109,17 +106,18 @@ export function setupMusic(notify) {
     } catch(error) {
       if (error.name==='AbortError') return false;
       playback();
-      if (!(automatic && error.name==='NotAllowedError')) notify('音乐暂时无法播放，轻点播放键重试');
+      notify('音乐暂时无法播放，轻点播放键重试');
       return false;
     }
   }
-  track.addEventListener('durationchange',()=>{
+  function updateDuration() {
     if (!Number.isFinite(track.duration) || track.duration<=0) return;
     seek.max=track.duration;
     $('total').textContent=format(track.duration);
     last=-1;
     paint();
-  });
+  }
+  track.addEventListener('durationchange',updateDuration);
   for (const event of ['play','pause','playing','waiting','seeking','seeked','canplay','error']) {
     track.addEventListener(event,playback);
   }
@@ -127,7 +125,6 @@ export function setupMusic(notify) {
   sound.onclick=()=>{
     if (track.paused || track.error) play();
     else {
-      startup.abort();
       track.autoplay=false;
       track.pause();
     }
@@ -174,26 +171,11 @@ export function setupMusic(notify) {
     words.title=panel.hidden?'显示歌词':'隐藏歌词';
     words.setAttribute('aria-label',words.title);
   };
-  // An autoplay denial should never require a separate "enable" step.
-  // Use the first normal interaction, and retire every retry on success.
-  const options={capture:true,signal:startup.signal};
-  track.addEventListener('playing',()=>startup.abort(),options);
-  function unlock(e) {
-    if (!e.isTrusted || !track.paused || e.target.closest?.('#sound,#mute,#seek,#replay')) return;
-    if (e.type==='pointerdown' && e.pointerType!=='mouse') return;
-    if (e.type==='keydown' && (e.repeat || e.metaKey || e.altKey || e.ctrlKey)) return;
-    play(true);
-  }
-  for (const event of ['pointerdown','pointerup','touchend','click','keydown']) {
-    document.addEventListener(event,unlock,options);
-  }
-  // A background tab can become eligible when it first comes to the front.
-  document.addEventListener('visibilitychange',()=>{
-    if (!document.hidden && track.paused) play(true);
-  },options);
+  // Playback and metadata may already have arrived before this module.
+  updateDuration();
+  playback();
   paint.play=()=>play();
   paint.restart=()=>jump(0);
   paint();
-  play(true);
   return paint;
 }

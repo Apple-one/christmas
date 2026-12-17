@@ -1,4 +1,4 @@
-import { setupMusic } from './music.js?v=7';
+import { setupMusic } from './music.js?v=8';
 
 let noticeTimer;
 export function notify(message) {
@@ -9,6 +9,5 @@ export function notify(message) {
   noticeTimer=setTimeout(()=>el.classList.remove('visible'),2200);
 }
 
-// This entry runs independently of the graphics modules. Importing it in
-// main.js reuses the same player, even if the scene takes longer to load.
+// Bind the controls to the player that was started with the document.
 export const updateMusic=setupMusic(notify);
