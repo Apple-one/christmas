@@ -1,18 +1,30 @@
 import { glow, glint, random, paint, TAU } from './textures.js?v=4';
+import { burstTextures, bursts } from './fireworks.js?v=6';
 
 const { sin, cos, exp, min, max, floor, pow } = Math;
 const colors = ['#ff8bc3','#ff4f75','#6eedff','#a594ff','#ffba7a','#83ffd9'];
-// x, y, portrait x, portrait y, size, colour, seconds until the next launch.
+// Horizontal and vertical positions in each layout, radius, then the pause
+// before the next shell. Keep the lower, bright lyric line clear.
 const sequence = [
-  [.49,.23,.22,.21,.145,4,1.84],
-  [.87,.31,.79,.26,.118,2,.56],
-  [.81,.19,.70,.17,.084,5,2.72],
-  [.24,.21,.21,.30,.104,3,1.52],
-  [.51,.29,.79,.24,.142,0,2.34,'heart'],
-  [.86,.25,.79,.19,.136,4,1.86],
-  [.43,.22,.20,.20,.116,2,.64],
-  [.54,.31,.80,.30,.095,3,2.68]
+  [.463,.233,.221,.215,.177,2.29],
+  [.872,.295,.788,.264,.153,2.42],
+  [.281,.174,.201,.279,.108,1.14],
+  [.511,.231,.756,.184,.146,2.75],
+  [.866,.279,.777,.214,.148,2.25],
+  [.44,.223,.21,.234,.165,2.52],
+  [.519,.254,.763,.275,.141,1.26],
+  [.883,.321,.204,.189,.123,2.74]
 ];
+const styles=['willow','snowflake','orbit'];
+const ink={willow:4,snowflake:2,orbit:3,heart:1};
+// Hook onsets from the bundled LRC, grouped by chorus. Start the climb
+// before the vocal so that the rings open with the first syllable.
+const hooks=[
+  [86.89,99.24],[99.24,114.4],
+  [151.56,163.81],[163.81,178.8],
+  [203.91,216.15],[216.15,231.56],[231.56,243.75],[243.75,258.75]
+];
+const ascent=.72;
 const white = '#fffae9';
 const flake = paint(48,48,c=>{
   const g = c.createRadialGradient(24,24,0,24,24,24);
@@ -44,8 +56,31 @@ function streak(quad,id,x1,y1,x2,y2,width,alpha) {
   quad(strokes[id],x1+dx*.5,y1+dy*.5,len,width,alpha,dx/len,dy/len);
 }
 
+// Retain the existing heart effect for the lake reflection and greeting card.
+const heart=Array.from({length:120},(_,i)=>{
+  const a=TAU*i/120, d=(i%6===0?.45:1)*(.96+Math.random()*.08);
+  return {vx:sin(a)**3*d,vy:-(13*cos(a)-5*cos(2*a)-2*cos(3*a)-cos(4*a))*d/16,
+    life:1.25+Math.random()*.95,light:Math.random(),ink:i%5===0?0:1};
+});
+const rippleRandom=random(624);
+const ripples=Array.from({length:54},()=>({
+  y:rippleRandom(),x:rippleRandom()+rippleRandom()-1,width:.04+.13*rippleRandom()
+}));
+
+function reflection(quad,shell,t,x,y,radius) {
+  const strength=clamp(2.9-t)*(.24+.33*exp(-10*t));
+  if (strength<=0) return;
+  const color=hazes[shell.id];
+  quad(color,x,y+.14*radius,radius*2,.68*radius,strength*.6);
+  for (const p of ripples) {
+    const dx=radius*(p.x*(.3+p.y*.92)+.046*sin(4*t+p.y*71));
+    const a=strength*(1-p.y)*(.53+.46*sin(p.x*36+t*6));
+    quad(color,x+dx,y+radius*p.y*.89,p.width*radius,2.4,a);
+  }
+}
+
 export class Night {
-  textures = [flake,...stars,...flares,...hazes,...strokes];
+  textures = [flake,...stars,...flares,...hazes,...strokes,...burstTextures];
   fireworks = [];
   sparks = [];
   showUntil = -1;
@@ -53,6 +88,8 @@ export class Night {
   looping = true;
   nextLaunch = 0;
   beat = 0;
+  lastHook = -1;
+  taps = 0;
   constructor() {
     const r = random(2243);
     this.flakes = Array.from({length:620}, () => ({
@@ -61,7 +98,6 @@ export class Night {
     this.distant = Array.from({length:112}, () => ({
       x:r(), y:r()*.6, size:3 + r()**3*25, phase:r()*TAU
     }));
-    this.sequence=0;
   }
   resize(width,height) {
     this.w=width;
@@ -77,64 +113,59 @@ export class Night {
     if (!on) this.fireworks=this.fireworks.filter(f=>!f.automatic);
   }
 
-  // Use scene time. A hidden tab or a manual show never queues a backlog.
-  cycle(time,visible) {
-    if (!this.looping || !visible || time<this.showUntil || time<this.nextLaunch) return;
-    const [x,y,px,py,size,color,gap,shape]=sequence[this.beat];
-    const portrait=this.w<=this.h*1.05;
-    const left=(portrait?px:x)+(Math.random()-.5)*.036;
-    const top=(portrait?py:y)+(Math.random()-.5)*.028;
-    const scale=portrait ? .82 : min(1,this.w/this.h/1.44);
-    this.launch(time,left,top,0,color,size*scale,shape,true);
-    this.beat=(this.beat+1)%sequence.length;
-    this.nextLaunch=time+gap;
+  resetShow() {
+    this.fireworks.length=this.sparks.length=0;
+    this.showUntil=this.lastHook=-1;
+    this.nextLaunch=this.beat=this.taps=0;
   }
 
-  // A shell follows a decelerating ascent. The stars spread on a sphere
-  // with drag and gravity, leaving tails along the previous flight path.
-  launch(time,x,y,delay=0,color=null,size=.19,shape='sphere',automatic=false) {
-    const r=Math.random;
-    const id=color ?? this.sequence++ % colors.length;
-    const particles=[];
-    const n=shape==='heart' ? 120 : 109;
-    for (let i=0; i<n; i++) {
-      const angle=TAU*i/n;
-      const depth=2*r()-1;
-      const velocity=Math.sqrt(1-depth*depth)*(.83+r()*.25);
-      let vx=cos(angle)*velocity, vy=sin(angle)*velocity;
-      if (shape==='heart') {
-        const d=(i%6===0 ? .45 : 1)*(.96+r()*.08);
-        vx=sin(angle)**3*d;
-        vy=-(13*cos(angle)-5*cos(2*angle)-2*cos(3*angle)-cos(4*angle))*d/16;
-      } else if (i%4===0) {
-        vx=cos(angle*2.01); vy=sin(angle*2.01);
-      }
-      particles.push({vx,vy,life:1.25+r()*.95,light:r(),ink:i%5===0 ? 0 : id});
-    }
-    this.fireworks.push({
-      start:time+delay,x,y,automatic,
-      sx:x+(r()-.5)*(automatic?.12:.22),sy:automatic?.56:.77,
-      duration:.61+r()*.21,size,id,particles
-    });
-    if (this.fireworks.length > 15) this.fireworks.shift();
+  // Regular bursts use scene time. Only the current phrase can cue an
+  // orbit, so a seek or a background tab never queues missed launches.
+  cycle(time,visible,playhead) {
+    if (!this.looping || !visible || time<this.showUntil) return;
+    const at=playhead+ascent;
+    const hook=hooks.findIndex(([start,end])=>start<=at && at<end);
+    const ring=hook>=0 && hook!==this.lastHook;
+    this.lastHook=hook;
+    if (!ring && time<this.nextLaunch) return;
+    const [x,y,px,py,size,gap]=sequence[this.beat];
+    const portrait=this.w<=this.h*1.05;
+    const left=(portrait?px:x)+(Math.random()-.5)*.029;
+    const top=(portrait?py:y)+(Math.random()-.5)*.022;
+    const shape=ring?'orbit':styles[this.beat%2];
+    this.launch(time,left,top,{shape,size:ring?max(size,.158):size,automatic:true});
+    this.beat=(this.beat+1)%sequence.length;
+    this.nextLaunch=time+(ring?2.5:gap);
   }
-  celebrate(time,heart=false) {
-    if (time < this.showUntil-4) return false;
-    this.fireworks.length=0;
-    const mobile=this.w/this.h<.85;
-    const v=mobile ? .87 : 1;
-    const k=this.sequence++;
-    const schedule=[
-      [.22,.28,0,0,.19],[.78,.26,.15,2,.18],[.67,.42,.55,1,.12],
-      [.31,.16,.94,3,.14],[.87,.33,1.46,4,.15],[.13,.40,1.81,2,.14],
-      [.74,.21,2.27,0,.21],[.25,.31,2.57,4,.2],[.84,.41,3.13,5,.11],
-      [.15,.22,3.73,0,.15],[.79,.25,3.92,0,.2],[.30,.32,4.04,1,.17]
-    ];
-    schedule.forEach(([x,y,t,c,r],i)=>{
-      const special=(heart && i<2) || i===11;
-      this.launch(time,x,mobile ? .085+y*.65 : y,t,special?1:(c+k)%6,r*v,special?'heart':'sphere');
+
+  launch(time,x,y,{shape=styles[this.taps++ % styles.length],size=.18,delay=0,automatic=false}={}) {
+    const r=Math.random;
+    this.fireworks.push({
+      start:time+delay,x,y,automatic,shape,size,id:ink[shape],seed:r()*TAU,
+      sx:x+(r()-.5)*(automatic ? .12 : .22),sy:this.w<=this.h*1.05 ? .542 : .8,
+      duration:automatic?ascent:.61+r()*.21
     });
-    this.showUntil=time+6.1;
+    if (this.fireworks.length>8) this.fireworks.shift();
+  }
+
+  celebrate(time,heart=false) {
+    if (time<this.showUntil-4) return false;
+    this.fireworks.length=0;
+    const portrait=this.w<=this.h*1.05;
+    const schedule=[
+      [.46,.228,.18,0,heart?'heart':'willow'],
+      [.873,.287,.151,.36,heart?'heart':'snowflake'],
+      [.255,.19,.121,1.32,'snowflake'],
+      [.51,.23,.17,2.48,'orbit'],
+      [.85,.268,.15,3.64,'willow'],
+      [.365,.207,.163,4.33,heart?'heart':'snowflake']
+    ];
+    schedule.forEach(([x,y,size,delay,shape],i)=>{
+      const left=portrait ? (i%2 ? .786 : .214) : x;
+      const top=portrait ? .184+(i%3)*.05 : y;
+      this.launch(time,left,top,{shape,delay,size});
+    });
+    this.showUntil=time+7.33;
     return true;
   }
   scatter(time,x,y,n=28,color=0) {
@@ -165,7 +196,9 @@ export class Night {
       streak(quad,2,x+this.unit*.16,y-this.unit*.094,x,y,2,a*.78);
       quad(stars[0],x,y,26,26,a);
     }
-    this.fireworks=this.fireworks.filter(f=> time-f.start<f.duration+2.07);
+    this.fireworks=this.fireworks.filter(f=> time-f.start<f.duration+3.65);
+    const portrait=w<=h*1.05;
+    const scale=this.unit*(portrait ? .765 : min(1,w/h/1.44));
     for (const shell of this.fireworks) {
       const t=time-shell.start;
       if (t<0) continue;
@@ -181,24 +214,29 @@ export class Night {
         quad(flares[id],sx,sy,27,27);
         for(let j=0; j<13; j++) {
           const f=glide(max(0,u-j*.017));
-          quad(flares[0],x+dx*f+sin(j*3.7)*2,y+dy*f,6,6,1-j/14);
+          quad(flares[id],x+dx*f+sin(j*3.7)*2,y+dy*f,6,6,1-j/14);
         }
         continue;
       }
       const a=t-shell.duration;
-      const radius=this.unit*shell.size;
+      const radius=scale*shell.size;
       const blast=radius*(1.65+a*.8);
       const flash=exp(-9*a);
       quad(hazes[id],x,y,blast,blast,.19*clamp(1-a*.7)+flash*.46);
       if (a<.5) {
-        quad(flares[0],x,y,blast,blast,flash);
+        quad(flares[id],x,y,blast,blast,flash);
         quad(stars[0],x,y,blast,blast,flash);
+      }
+      if (y<h*(portrait ? .48 : .7)) reflection(quad,shell,a,x,h*(portrait ? .545 : .814),radius);
+      if (shell.shape!=='heart') {
+        bursts[shell.shape](layer,a,x,y,radius,shell.seed);
+        continue;
       }
       const R=distance(a)*radius;
       const drop=a*a*radius*.18;
       const b=max(0,a-.27);
       const prev=distance(b)*radius;
-      for (const p of shell.particles) {
+      for (const p of heart) {
         if (a>p.life) continue;
         const alpha=clamp((p.life-a)*1.75);
         const px=x+p.vx*R,py=y+p.vy*R+drop;

@@ -1,7 +1,7 @@
 import { Tree, themes } from './tree.js?v=4';
 import { Sky } from './sky.js?v=4';
 import { renderer } from './renderer.js?v=4';
-import { Night } from './night.js?v=5';
+import { Night } from './night.js?v=6';
 import { setupMusic } from './music.js?v=5';
 import { setupCard } from './card.js';
 
@@ -196,9 +196,7 @@ function replay(){
   tree.reset();
   showSpread(false);
   grabbed=null;
-  night.fireworks.length=night.sparks.length=0;
-  night.showUntil=-1;
-  night.nextLaunch=night.beat=0;
+  night.resetShow();
   intro=0;
   opening=true;
   audioSync=false;
@@ -249,7 +247,7 @@ function animate(now) {
   updateMusic();
   const t=openingTime(now);
   sky.position(tree,t);
-  night.cycle(time,t>=6 && !tree.dispersed && !$('letter').open);
+  night.cycle(time,t>=6 && !tree.dispersed && !$('letter').open,track.currentTime);
   const playing=night.showUntil>time;
   if (lastPlaying!==playing) {
     main.classList.toggle('playing',playing);
