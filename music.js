@@ -59,6 +59,10 @@ export function setupMusic(notify) {
   let display=()=>{}, last=-1, startOnTap=true;
   const main=document.querySelector('main'), mute=$('mute');
   const stream=attachStream(track);
+  // Wait for source selection so the MP3 fallback is not fetched twice.
+  track.preload='auto';
+  track.autoplay=true;
+  track.muted=false;
   let pointer=null, preview=null, waitTimer;
 
   function paint() {
@@ -86,7 +90,10 @@ export function setupMusic(notify) {
     sound.setAttribute('aria-pressed',String(on));
     sound.title=on?'暂停《圣诞结》':'播放《圣诞结》';
     sound.setAttribute('aria-label',sound.title);
-    if (on) startOnTap=false;
+    if (on) {
+      startOnTap=false;
+      track.autoplay=false;
+    }
     const waiting=on && (track.seeking || track.readyState<3);
     player.classList.toggle('audible',on && !waiting);
     if (!waiting) {
@@ -173,10 +180,15 @@ export function setupMusic(notify) {
     words.title=panel.hidden?'显示歌词':'隐藏歌词';
     words.setAttribute('aria-label',words.title);
   };
-  const unlock=()=>{if (startOnTap && track.paused) play();};
-  for (const id of ['tree','colors','spread','show','unbox']) {
-    $(id)?.addEventListener('click',unlock);
+  // Some browsers require a gesture for audio. Leave the controls that
+  // already handle playback alone and never undo an explicit pause.
+  function unlock(e) {
+    if (!startOnTap || !track.paused || !e.isTrusted) return;
+    if (e.target.closest('#sound,#mute,#seek,#enable,#replay')) return;
+    play();
   }
+  document.addEventListener('click',unlock,true);
+  document.addEventListener('pointerup',unlock,true);
   paint.play=()=>play();
   paint.restart=()=>jump(0);
   paint();

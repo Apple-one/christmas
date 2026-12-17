@@ -125,6 +125,11 @@ svg {
   bottom:calc(var(--base) + clamp(12px,4.5vh,63px));
   gap:clamp(7px,1.22vw,24px);
 }
+#show[aria-pressed="true"] svg {
+  color: #ffe0aa;
+  filter: drop-shadow(0 0 5px #ffbc6a6e);
+}
+#show[aria-pressed="false"] { opacity: .65; }
 .pill {
   height:44px;
   gap:.54em;

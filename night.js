@@ -2,6 +2,17 @@ import { glow, glint, random, paint, TAU } from './textures.js?v=4';
 
 const { sin, cos, exp, min, max, floor, pow } = Math;
 const colors = ['#ff8bc3','#ff4f75','#6eedff','#a594ff','#ffba7a','#83ffd9'];
+// x, y, portrait x, portrait y, size, colour, seconds until the next launch.
+const sequence = [
+  [.49,.23,.22,.21,.145,4,1.84],
+  [.87,.31,.79,.26,.118,2,.56],
+  [.81,.19,.70,.17,.084,5,2.72],
+  [.24,.21,.21,.30,.104,3,1.52],
+  [.51,.29,.79,.24,.142,0,2.34,'heart'],
+  [.86,.25,.79,.19,.136,4,1.86],
+  [.43,.22,.20,.20,.116,2,.64],
+  [.54,.31,.80,.30,.095,3,2.68]
+];
 const white = '#fffae9';
 const flake = paint(48,48,c=>{
   const g = c.createRadialGradient(24,24,0,24,24,24);
@@ -39,6 +50,9 @@ export class Night {
   sparks = [];
   showUntil = -1;
   snowing = true;
+  looping = true;
+  nextLaunch = 0;
+  beat = 0;
   constructor() {
     const r = random(2243);
     this.flakes = Array.from({length:620}, () => ({
@@ -57,9 +71,28 @@ export class Night {
     this.count=floor(clamp(width*height/2930,101,595));
   }
 
+  setLoop(on) {
+    this.looping=on;
+    this.nextLaunch=0;
+    if (!on) this.fireworks=this.fireworks.filter(f=>!f.automatic);
+  }
+
+  // Use scene time. A hidden tab or a manual show never queues a backlog.
+  cycle(time,visible) {
+    if (!this.looping || !visible || time<this.showUntil || time<this.nextLaunch) return;
+    const [x,y,px,py,size,color,gap,shape]=sequence[this.beat];
+    const portrait=this.w<=this.h*1.05;
+    const left=(portrait?px:x)+(Math.random()-.5)*.036;
+    const top=(portrait?py:y)+(Math.random()-.5)*.028;
+    const scale=portrait ? .82 : min(1,this.w/this.h/1.44);
+    this.launch(time,left,top,0,color,size*scale,shape,true);
+    this.beat=(this.beat+1)%sequence.length;
+    this.nextLaunch=time+gap;
+  }
+
   // A shell follows a decelerating ascent. The stars spread on a sphere
   // with drag and gravity, leaving tails along the previous flight path.
-  launch(time,x,y,delay=0,color=null,size=.19,shape='sphere') {
+  launch(time,x,y,delay=0,color=null,size=.19,shape='sphere',automatic=false) {
     const r=Math.random;
     const id=color ?? this.sequence++ % colors.length;
     const particles=[];
@@ -79,7 +112,9 @@ export class Night {
       particles.push({vx,vy,life:1.25+r()*.95,light:r(),ink:i%5===0 ? 0 : id});
     }
     this.fireworks.push({
-      start:time+delay,x,y,sx:x+(r()-.5)*.22,sy:.77,duration:.61+r()*.21,size,id,particles
+      start:time+delay,x,y,automatic,
+      sx:x+(r()-.5)*(automatic?.12:.22),sy:automatic?.56:.77,
+      duration:.61+r()*.21,size,id,particles
     });
     if (this.fireworks.length > 15) this.fireworks.shift();
   }

@@ -1,8 +1,8 @@
 import { Tree, themes } from './tree.js?v=4';
 import { Sky } from './sky.js?v=4';
 import { renderer } from './renderer.js?v=4';
-import { Night } from './night.js?v=4';
-import { setupMusic } from './music.js?v=4';
+import { Night } from './night.js?v=5';
+import { setupMusic } from './music.js?v=5';
 import { setupCard } from './card.js';
 
 const $ = id=>document.getElementById(id);
@@ -136,13 +136,24 @@ $('colors').onclick=()=>{
   const pos=(tree.cy+tree.scale*365)/pixel;
   night.scatter(time,tree.cx/pixel,pos,40,[0,2,5,4][tree.theme]);
 };
-$('show').onclick=()=>celebrate();
+function fireworks(on) {
+  night.setLoop(on);
+  toggle($('show'),on,on?'暂停循环烟花':'开启循环烟花');
+}
+$('show').onclick=()=>{
+  fireworks(!night.looping);
+  notify(night.looping?'已开启循环烟花':'已暂停循环烟花');
+};
 function snowfall(on) {
   night.snowing=on;
   toggle($('flakes'),on,on?'暂停飘雪':'开启飘雪');
 }
 snowfall(!prefersCalm.matches);
-prefersCalm.addEventListener('change',()=>snowfall(!prefersCalm.matches));
+fireworks(!prefersCalm.matches);
+prefersCalm.addEventListener('change',e=>{
+  snowfall(!e.matches);
+  fireworks(!e.matches);
+});
 $('flakes').onclick=()=>snowfall(!night.snowing);
 
 function fullscreenState() {
@@ -187,6 +198,7 @@ function replay(){
   grabbed=null;
   night.fireworks.length=night.sparks.length=0;
   night.showUntil=-1;
+  night.nextLaunch=night.beat=0;
   intro=0;
   opening=true;
   audioSync=false;
@@ -237,6 +249,7 @@ function animate(now) {
   updateMusic();
   const t=openingTime(now);
   sky.position(tree,t);
+  night.cycle(time,t>=6 && !tree.dispersed && !$('letter').open);
   const playing=night.showUntil>time;
   if (lastPlaying!==playing) {
     main.classList.toggle('playing',playing);
