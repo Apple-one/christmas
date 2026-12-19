@@ -33,6 +33,10 @@ python -c "from starlette.staticfiles import StaticFiles; import uvicorn; uvicor
 
 不支持分段接口的浏览器直接播放 MP3。分段播放连续卡住约 3 秒时，也会从原进度切换到 MP3。MP3 加载缓慢时先检查备用文件能否按范围读取，确认可用才切换。若仍未恢复，播放按钮可以手动重试。手动暂停后不会因超时恢复播放。
 
+在 MP3 跳转或播放持续卡顿时，支持 AAC 的浏览器还会尝试载入约 2.56 MB 的整曲轻量版。若原音频已恢复，就继续播放原音频。若依然卡顿，就从原进度切换到内存中的音频，之后拖动和循环不再依赖网络。无法播放内存音频的浏览器会尝试直接访问轻量文件，仍需网络连接。
+
+轻量版可用 `ffmpeg -i assets/knot.mp3 -map 0:a:0 -map_metadata -1 -ar 32000 -ac 2 -c:a aac -b:a 72k -movflags +faststart assets/knot-lite.m4a` 生成。
+
 网页已经包含启动脚本、分段时间表和前两段音频。修改 `stream.js` 或 `assets/song/fast.m3u8` 后，运行 `python tools/embed_intro.py` 更新 `index.html`。运行 `python tools/embed_intro.py --check` 可以检查内嵌内容是否同步。若要用 FFmpeg 从原来的 `part00.m4s` 重新切分前奏，运行 `python tools/embed_intro.py --split`，音频会直接复制，保留原有编码。
 
 《圣诞结》由陈奕迅演唱，何启弘作词，李峻一作曲，Terry Chang 编曲。歌曲和歌词版权归各自权利人所有。Manrope 字体依照 [SIL Open Font License 1.1](assets/manrope-LICENSE.txt) 分发。

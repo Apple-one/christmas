@@ -560,7 +560,8 @@ function attachStream(track) {
   // playlist. Try progressive MP3, then change hosts only after a range of
   // the second copy has actually arrived. Never cancel a working first load
   // because a timer elapsed while the tab was hidden or the user paused.
-  let mode='stream', timer, probe;
+  const lite='assets/knot-lite.m4a';
+  let mode='stream', timer, probe, copy;
   let detach=()=>{};
   const controls={time,seek,slow:false,retry(){
     switchTo('mp3');
@@ -577,7 +578,7 @@ function attachStream(track) {
     probe=null;
     setSlow(false);
   }
-  function switchTo(next) {
+  function switchTo(next,url) {
     const resume=!track.paused || (track.error && wantsPlay);
     pending=time() || null;
     clearWatch();
@@ -586,7 +587,7 @@ function attachStream(track) {
     // Restart on ended instead, leaving explicit pauses alone.
     track.loop=false;
     mode=next;
-    track.src=(mode==='backup' ? raw : '')+fallback;
+    track.src=url || (mode==='backup' ? raw : '')+fallback;
     track.replaceChildren();
     if (resume) track.play().catch(()=>{});
   }
@@ -610,6 +611,22 @@ function attachStream(track) {
       if (result.status===206 && (await result.arrayBuffer()).byteLength &&
           job===probe && waiting()) switchTo('backup');
     } catch { /* Keep the original download running if this host is blocked. */ }
+    if (job===probe && waiting()) prepareCopy();
+  }
+  // A slow range request after a seek can block the native decoder. Fetch
+  // one compact copy for this page, keeping the current source playing if it
+  // recovers first. With the whole song in memory, later seeks need no HTTP.
+  async function prepareCopy() {
+    if (!track.canPlayType(type) || mode==='local' || mode==='lite') return;
+    if (!copy) {
+      copy=fetch(lite).then(async response=>{
+        if (response.status!==200) throw Error('Incomplete audio');
+        const bytes=await response.arrayBuffer();
+        return URL.createObjectURL(new Blob([bytes],{type:'audio/mp4'}));
+      }).catch(()=>{copy=null;});
+    }
+    const url=await copy;
+    if (url && (mode==='mp3' || mode==='backup') && waiting()) switchTo('local',url);
   }
   function watch() {
     if (!waiting()) return clearWatch();
@@ -618,11 +635,13 @@ function attachStream(track) {
       if (!waiting()) return clearWatch();
       if (mode==='stream') return switchTo('mp3');
       if (mode==='mp3') checkBackup();
+      if (mode==='backup' || time()>0) prepareCopy();
       timer=setTimeout(()=>{
-        if (waiting()) setSlow(true);
-        else clearWatch();
+        if (!waiting()) return clearWatch();
+        setSlow(true);
+        prepareCopy();
       },6000);
-    },3000);
+    },mode!=='stream' && track.seeking ? 1500 : 3000);
   }
   for (const event of ['play','pause','playing','canplay','waiting','seeking','seeked','stalled','ended']) {
     track.addEventListener(event,watch);
@@ -632,6 +651,8 @@ function attachStream(track) {
     clearWatch();
     if (mode==='stream') switchTo('mp3');
     else if (mode==='mp3') switchTo('backup');
+    // Some WebViews support AAC over HTTP but reject blob: media URLs.
+    else if ((mode==='backup' || mode==='local') && track.canPlayType(type)) switchTo('lite',lite);
   });
 
   // iPhone may offer ManagedMediaSource without exposing MediaSource.
