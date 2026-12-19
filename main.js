@@ -1,7 +1,7 @@
 import { Tree, themes } from './tree.js?v=4';
 import { Sky } from './sky.js?v=4';
 import { renderer } from './renderer.js?v=4';
-import { Night } from './night.js?v=6';
+import { Night } from './night.js?v=7';
 import { notify, updateMusic } from './ui.js?v=9';
 import { setupCard } from './card.js';
 

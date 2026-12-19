@@ -39,11 +39,11 @@ function filament(color) {
   });
 }
 
-const gold=ember('#ffad38'), cream=ember('#ffe59a'), frost=ember('#d9ffff');
+const cream=ember('#ffe59a'), frost=ember('#d9ffff');
 const mint=ember('#2effc5'), ice=ember('#40e6ff'), blue=ember('#477bff');
 const violet=ember('#b958ff'), rose=ember('#ff70de');
-const warmStar=glint('#ffe08d'), coldStar=glint('#c3f7ff');
-const goldLine=filament('#ff9f33'), blueLine=filament('#68caff'), lilacLine=filament('#d588ff');
+const coldStar=glint('#c3f7ff');
+const blueLine=filament('#68caff'), lilacLine=filament('#d588ff');
 const iceHaze=glow('#138fff','#1856ff'), purpleHaze=glow('#a344ff','#5b22ff');
 const crystal=paint(96,24,c=>{
   // Two differently lit facets, separated by an almost white spine.
@@ -59,8 +59,37 @@ const crystal=paint(96,24,c=>{
   c.fillStyle='#eaffffdd';
   c.fillRect(0,10.7,96,2.6);
 });
-export const burstTextures=[gold,cream,frost,mint,ice,blue,violet,rose,warmStar,coldStar,
-  goldLine,blueLine,lilacLine,iceHaze,purpleHaze,crystal];
+// Sample each gradient once when building the sprite sheet. The paired
+// highlight keeps the tips luminous without washing the trails out to white.
+function willowGradient(stops) {
+  return stops.map(([color,tip])=>({
+    trail:filament(color),spark:ember(color),core:ember(tip),
+    star:glint(tip),haze:glow(color,color)
+  }));
+}
+export const willowGradients=[
+  // Champagne gold to scarlet.
+  willowGradient([
+    ['#ffc250','#ffeda8'],['#ffb338','#ffe08d'],['#ffa024','#ffd375'],
+    ['#ff8323','#ffbd63'],['#ff6018','#ff9b49'],['#ff4014','#ff7b39'],
+    ['#ff2311','#ff6134'],['#ff1417','#ff4c39'],['#ff0a24','#ff4653']
+  ]),
+  // Cherry blossom to wisteria.
+  willowGradient([
+    ['#ff4883','#ffc2d1'],['#ff398b','#ffafc9'],['#ff269a','#ffa6d3'],
+    ['#f72bb7','#ff98e2'],['#e337da','#ff9af5'],['#c438f4','#ed91ff'],
+    ['#a730ff','#d390ff'],['#892fff','#bb96ff'],['#702aff','#ae9aff']
+  ]),
+  // Mint to the blue-pink aurora.
+  willowGradient([
+    ['#00ff96','#8fffd0'],['#00ffb3','#8effe4'],['#00e8d1','#82fffb'],
+    ['#00bfff','#77eaff'],['#1884ff','#83c4ff'],['#5e54ff','#adadff'],
+    ['#b539ff','#e09aff'],['#ff2bc2','#ff9bdb'],['#ff287d','#ff9dbf']
+  ])
+];
+export const burstTextures=[cream,frost,mint,ice,blue,violet,rose,coldStar,
+  blueLine,lilacLine,iceHaze,purpleHaze,crystal,
+  ...willowGradients.flatMap(ramp=>ramp.flatMap(Object.values))];
 
 function dot(quad,img,x,y,d,a) {
   if (a>.009 && d>.1) quad(img,x,y,d,d,min(1,a));
@@ -71,7 +100,7 @@ function line(quad,img,x,y,ex,ey,width,a) {
   if (len>.08) quad(img,(x+ex)/2,(y+ey)/2,len+.25,width,min(1,a),dx/len,dy/len);
 }
 
-// Champagne willow. Drag diminishes the outward velocity while gravity
+// Weeping willow. Drag diminishes the outward velocity while gravity
 // keeps bending the tails down. Sample the same paths at earlier times.
 const rand=random(7174);
 const branches=Array.from({length:132},(_,i)=>{
@@ -88,7 +117,7 @@ const showers=Array.from({length:33},()=>Array.from({length:8},()=>{
   return {birth:.63+1.06*rand(),dx:cos(a)*d,dy:sin(a)*d,life:.67+.93*rand()};
 }));
 
-function willow({quad,fallback},t,x,y,R,seed) {
+function willow({quad,fallback},t,x,y,R,seed,ramp) {
   const fine=!fallback && R>82;
   const steps=fine ? 16 : 10, unit=max(.49,R/180);
   const duration=1.14+t*.295, wind=sin(seed)*.024;
@@ -96,6 +125,10 @@ function willow({quad,fallback},t,x,y,R,seed) {
     if (!fine && i%3===1) continue;
     const p=branches[i], a=p.angle+seed;
     const vx=cos(a)*p.speed, vy=sin(a)*p.speed*.93-.1;
+    // A slight diagonal keeps the gradient visible as the branches fall.
+    // The tip keeps its hue; the tail blends back toward the burst center.
+    const across=.68*vx+.13*vy;
+    const tip=ramp[Math.round(clamp(.5+across)*(ramp.length-1))];
     const alpha=p.strength*clamp((p.life-vy*.29-t)*1.34);
     if (alpha<=.01) continue;
     const reach=1.07*(1-exp(-p.drag*t));
@@ -109,19 +142,20 @@ function willow({quad,fallback},t,x,y,R,seed) {
       const ex=x+R*(vx*d+drift*past*past);
       const ey=y+R*(vy*d+p.gravity*past*past);
       const glow=alpha*(1-l*.96);
-      line(quad,goldLine,px,py,ex,ey,p.width*unit*3.3,glow);
+      const tint=ramp[Math.round(clamp(.5+across*d)*(ramp.length-1))];
+      line(quad,tint.trail,px,py,ex,ey,p.width*unit*3.3,glow);
       const flicker=(.5+.5*sin(j*9.26+t*22+p.phase))**3;
       const spread=unit*(.31+l*3)*sin(p.phase*12+j*47);
-      dot(quad,l<.35?cream:gold,ex+spread,ey+1.6*spread,
+      dot(quad,l<.35?tint.core:tint.spark,ex+spread,ey+1.6*spread,
         unit*(6+15*flicker)*(1-l*.49),glow*(.56+flicker));
       if (past===0) break;
       px=ex; py=ey;
     }
     const pulse=sin(t*17+p.phase*3), head=alpha*(.84+.32*pulse);
-    dot(quad,gold,hx,hy,unit*30,head*.67);
-    dot(quad,cream,hx,hy,unit*16,head);
+    dot(quad,tip.spark,hx,hy,unit*30,head*.67);
+    dot(quad,tip.core,hx,hy,unit*16,head);
     if (i%4!==0) continue;
-    dot(quad,warmStar,hx,hy,unit*(26+12*pulse),head);
+    dot(quad,tip.star,hx,hy,unit*(26+12*pulse),head);
     for (const s of showers[i/4]) {
       const u=t-s.birth;
       if (u<=0 || u>s.life) continue;
@@ -129,7 +163,7 @@ function willow({quad,fallback},t,x,y,R,seed) {
       const ex=x+R*(vx*d+drift*past*past+s.dx*u+.019*u*u);
       const ey=y+R*(vy*d+p.gravity*past*past+s.dy*u+.124*u*u);
       const twinkle=.23+.77*(.5+.5*sin(t*17+p.phase+s.birth*29))**2;
-      dot(quad,gold,ex,ey,unit*(14+12*twinkle),clamp(u*5)*clamp((s.life-u)*2)*twinkle);
+      dot(quad,tip.spark,ex,ey,unit*(14+12*twinkle),clamp(u*5)*clamp((s.life-u)*2)*twinkle);
     }
   }
 }

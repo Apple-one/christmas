@@ -1,5 +1,5 @@
 import { glow, glint, random, paint, TAU } from './textures.js?v=4';
-import { burstTextures, bursts } from './fireworks.js?v=6';
+import { burstTextures, bursts, willowGradients } from './fireworks.js?v=7';
 
 const { sin, cos, exp, min, max, floor, pow } = Math;
 const colors = ['#ff8bc3','#ff4f75','#6eedff','#a594ff','#ffba7a','#83ffd9'];
@@ -16,7 +16,8 @@ const sequence = [
   [.883,.321,.204,.189,.123,2.74]
 ];
 const styles=['willow','snowflake','orbit'];
-const ink={willow:4,snowflake:2,orbit:3,heart:1};
+const ink={snowflake:2,orbit:3,heart:1};
+const willowLaunch=[4,0,5]; // gold, pink, mint
 // Hook onsets from the bundled LRC, grouped by chorus. Start the climb
 // before the vocal so that the rings open with the first syllable.
 const hooks=[
@@ -70,12 +71,18 @@ const ripples=Array.from({length:54},()=>({
 function reflection(quad,shell,t,x,y,radius) {
   const strength=clamp(2.9-t)*(.24+.33*exp(-10*t));
   if (strength<=0) return;
-  const color=hazes[shell.id];
-  quad(color,x,y+.14*radius,radius*2,.68*radius,strength*.6);
+  const color=hazes[shell.id], ramp=shell.ramp;
+  if (ramp) {
+    for (const u of [0,.5,1]) {
+      const tint=ramp[Math.round(u*(ramp.length-1))];
+      quad(tint.haze,x+(u-.5)*radius,y+.14*radius,radius,.68*radius,strength*.52);
+    }
+  } else quad(color,x,y+.14*radius,radius*2,.68*radius,strength*.6);
   for (const p of ripples) {
     const dx=radius*(p.x*(.3+p.y*.92)+.046*sin(4*t+p.y*71));
     const a=strength*(1-p.y)*(.53+.46*sin(p.x*36+t*6));
-    quad(color,x+dx,y+radius*p.y*.89,p.width*radius,2.4,a);
+    const tint=ramp ? ramp[Math.round(clamp(.5+dx/radius)*(ramp.length-1))].haze : color;
+    quad(tint,x+dx,y+radius*p.y*.89,p.width*radius,2.4,a);
   }
 }
 
@@ -90,6 +97,7 @@ export class Night {
   beat = 0;
   lastHook = -1;
   taps = 0;
+  nextWillow = 0;
   constructor() {
     const r = random(2243);
     this.flakes = Array.from({length:620}, () => ({
@@ -116,7 +124,7 @@ export class Night {
   resetShow() {
     this.fireworks.length=this.sparks.length=0;
     this.showUntil=this.lastHook=-1;
-    this.nextLaunch=this.beat=this.taps=0;
+    this.nextLaunch=this.beat=this.taps=this.nextWillow=0;
   }
 
   // Regular bursts use scene time. Only the current phrase can cue an
@@ -140,8 +148,11 @@ export class Night {
 
   launch(time,x,y,{shape=styles[this.taps++ % styles.length],size=.18,delay=0,automatic=false}={}) {
     const r=Math.random;
+    // Assign the ramp to the shell so overlapping launches keep their colors.
+    const variant=shape==='willow' ? this.nextWillow++ % willowGradients.length : -1;
+    const id=variant<0 ? ink[shape] : willowLaunch[variant];
     this.fireworks.push({
-      start:time+delay,x,y,automatic,shape,size,id:ink[shape],seed:r()*TAU,
+      start:time+delay,x,y,automatic,shape,size,id,ramp:willowGradients[variant],seed:r()*TAU,
       sx:x+(r()-.5)*(automatic ? .12 : .22),sy:this.w<=this.h*1.05 ? .542 : .8,
       duration:automatic?ascent:.61+r()*.21
     });
@@ -229,7 +240,7 @@ export class Night {
       }
       if (y<h*(portrait ? .48 : .7)) reflection(quad,shell,a,x,h*(portrait ? .545 : .814),radius);
       if (shell.shape!=='heart') {
-        bursts[shell.shape](layer,a,x,y,radius,shell.seed);
+        bursts[shell.shape](layer,a,x,y,radius,shell.seed,shell.ramp);
         continue;
       }
       const R=distance(a)*radius;
