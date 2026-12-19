@@ -74,7 +74,7 @@ export function setupCard(tree, onOpen, notify) {
     const data=readCard();
     if (!data) return;
     tree.theme=data.theme;
-    card.querySelector('.to').textContent=data.to ? '亲爱的 '+data.to+'，' : '';
+    card.querySelector('.to').textContent=data.to ? '圣诞快乐！ '+data.to+'，' : '';
     card.querySelector('.message').textContent=data.message;
     card.querySelector('.from').textContent=data.from ? '—— '+data.from : '';
     show(true);
